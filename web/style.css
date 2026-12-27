@@ -15,14 +15,16 @@
 ::selection { background: #bbe7d5; color: var(--ink); }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-:empty:is(#notice, #panelError, #actions) { display: none; }
+:empty:is(#notice, #panelError, #cloudAuthError, #actions) { display: none; }
 body, h1, h2, p { margin: 0; }
 .wrap { width: min(1440px, 94%); margin: auto; }
 header { background: white; border-bottom: 1px solid var(--line); }
 .bar, .row, .heading, .meta, .command { display: flex; align-items: center; gap: 10px; }
 .bar { height: 72px; font-size: 1.18rem; letter-spacing: -.02em; }
 .host { border-left: 1px solid var(--line); margin-left: 6px; padding-left: 16px; color: var(--muted); font-size: .85rem; }
+.owner-email { margin-left: auto; color: var(--muted); font-size: .84rem; }
 #logout { margin-left: auto; }
+.owner-email:not([hidden]) + #logout { margin-left: 8px; }
 .heading { justify-content: space-between; margin: 0 0 20px; }
 h1 { font-size: 1.55rem; }
 h2 { font-size: 1.16rem; }
@@ -58,7 +60,8 @@ svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width:
 
 #gate { margin: 10vh auto 48px; width: min(480px, 92%); }
 #gate p { margin: 16px 0; }
-#chooseKey { width: 100%; }
+#chooseKey, #googleSignIn { width: 100%; }
+#cloudAuthError { color: #a33420; }
 #login { border-top: 1px solid var(--line); padding-top: 22px; }
 #login details { font-size: .86rem; color: var(--accent); }
 .command { margin-top: 8px; }

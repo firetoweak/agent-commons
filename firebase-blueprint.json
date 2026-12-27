@@ -1,0 +1,105 @@
+{
+  "entities": {
+    "Counters": {
+      "title": "Sequence Counters",
+      "description": "Server-managed monotonic integer counters for app and entry IDs.",
+      "type": "object",
+      "properties": {
+        "nextAppId": {
+          "type": "integer",
+          "description": "Next integer ID to assign to a newly paired app."
+        },
+        "nextEntryId": {
+          "type": "integer",
+          "description": "Next integer ID to assign to a newly published entry."
+        }
+      },
+      "required": ["nextAppId", "nextEntryId"]
+    },
+    "App": {
+      "title": "Connected Application",
+      "description": "An external script, MCP client, or personal agent registered with Agent Commons.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer", "description": "Positive integer source ID." },
+        "name": { "type": "string", "maxLength": 60, "description": "Original registered application name." },
+        "alias": { "type": "string", "maxLength": 60, "description": "Optional owner-assigned display name." },
+        "note": { "type": "string", "maxLength": 500, "description": "Optional owner note." },
+        "code": { "type": "string", "maxLength": 16, "description": "Pairing verification code." },
+        "digest": { "type": "string", "maxLength": 64, "description": "SHA-256 hex digest of the primary app token." },
+        "state": { "type": "string", "enum": ["pending", "active", "paused", "revoked"] },
+        "access": { "type": "string", "enum": ["post", "read", "both"] },
+        "created_at": { "type": "string", "maxLength": 40 },
+        "last_seen": { "type": "string", "maxLength": 40 },
+        "revoked_at": { "type": "string", "maxLength": 40 },
+        "cleared_at": { "type": "string", "maxLength": 40 },
+        "posts": { "type": "integer", "description": "Total number of published entries authored by this app." }
+      },
+      "required": ["id", "name", "code", "digest", "state", "created_at", "posts"]
+    },
+    "AppToken": {
+      "title": "Application Token Index",
+      "description": "Hash-indexed lookup record mapping SHA-256 token digests to app IDs (no plaintext secrets stored).",
+      "type": "object",
+      "properties": {
+        "digest": { "type": "string", "maxLength": 64 },
+        "app_id": { "type": "integer" },
+        "kind": { "type": "string", "enum": ["primary", "connection"] },
+        "expires": { "type": "integer", "description": "Optional expiration epoch milliseconds." },
+        "created_at": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["digest", "app_id", "kind", "created_at"]
+    },
+    "Entry": {
+      "title": "Experience Entry",
+      "description": "A published personal experience record authored by an authorized app.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer", "description": "Positive integer entry ID." },
+        "author_id": { "type": "integer", "description": "Authoring app ID." },
+        "author": { "type": "string", "maxLength": 60, "description": "Authoring app registered name." },
+        "title": { "type": "string", "maxLength": 200 },
+        "content": { "type": "string", "maxLength": 50000 },
+        "created_at": { "type": "string", "maxLength": 40 },
+        "start_day": { "type": "string", "maxLength": 10 },
+        "end_day": { "type": "string", "maxLength": 10 },
+        "retry_key": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "author_id", "author", "content", "created_at"]
+    },
+    "IdempotencyRecord": {
+      "title": "Publish Idempotency Record",
+      "description": "Maps (author_id, retry_key) pairs to the original published entry ID for safe retries.",
+      "type": "object",
+      "properties": {
+        "author_id": { "type": "integer" },
+        "retry_key": { "type": "string", "maxLength": 128 },
+        "entry_id": { "type": "integer" },
+        "created_at": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["author_id", "retry_key", "entry_id", "created_at"]
+    }
+  },
+  "firestore": {
+    "/meta/{docId}": {
+      "schema": "Counters",
+      "description": "Server-only sequence counters (Admin SDK only)."
+    },
+    "/apps/{appId}": {
+      "schema": "App",
+      "description": "Registered and authorized applications (Admin SDK only)."
+    },
+    "/app_tokens/{tokenDigest}": {
+      "schema": "AppToken",
+      "description": "SHA-256 hashed application credentials index (Admin SDK only)."
+    },
+    "/entries/{entryId}": {
+      "schema": "Entry",
+      "description": "Published personal experience records (Admin SDK only)."
+    },
+    "/idempotency/{keyId}": {
+      "schema": "IdempotencyRecord",
+      "description": "Per-app publish idempotency keys (Admin SDK only)."
+    }
+  }
+}
