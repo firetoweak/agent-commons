@@ -46,6 +46,8 @@ test('同名应用互不继承权限，暂停、恢复和解除均由所有者�
   assert.ok(extra && extra !== first && (await view()).data.token === extra);
   assert.equal((await api(extra, '/read')).status, 200);
   const reader = await connect(first);
+  assert.match(reader.getInstructions(), /权限为仅读取全部经历/);
+  assert.doesNotMatch(reader.getInstructions(), /可用 post/);
   assert.deepEqual((await reader.listTools()).tools.map(tool => tool.name), ['read']);
   await assert.rejects(reader.callTool({ name: 'post', arguments: { content: '不可写' } }), { code: -32602 });
   await api(owner, path, { action: 'pause' });

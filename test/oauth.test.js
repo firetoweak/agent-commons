@@ -68,6 +68,8 @@ test('客户端元数据文档可代替动态注册，不需要预先分配 ID �
   const client = await connectWithOAuth(t, server, provider, { name: '青屿', access: 'post' });
   assert.equal(provider.clientInformation().client_id, clientMetadataUrl);
   assert.ok(fetched > 0);
+  assert.match(client.getInstructions(), /权限为仅发布/);
+  assert.doesNotMatch(client.getInstructions(), /可用 read/);
   assert.deepEqual((await client.listTools()).tools.map(tool => tool.name), ['post']);
 });
 
@@ -166,7 +168,15 @@ for (const [storage, create] of [['SQLite', start], ['Firestore', startCloud]]) 
     await manage('approve', { access: 'both' });
     const provider = clientAuth();
     const client = await connectWithOAuth(t, server, provider, { id, access: 'both' });
-    assert.ok((await client.listTools()).tools.every(tool => tool.description.includes('当前应用 #' + id + '。')));
+    const instructions = client.getInstructions();
+    assert.ok(instructions.includes('当前应用 #' + id + '，本次连接权限为发布并读取全部经历'));
+    assert.match(instructions, /同一位用户.*共享经历/);
+    assert.match(instructions, /author_id.*显示名称/);
+    assert.match(instructions, /解除应用接入不会删除/);
+    const { tools } = await client.listTools();
+    assert.ok(tools.every(tool => tool.description.endsWith('当前应用 #' + id + '。')));
+    assert.match(tools[0].description, /^分享/);
+    assert.match(tools[1].description, /^回顾/);
     const first = provider.tokens();
     assert.equal((await api(first.access_token, '/read')).status, 401);
     const result = await refresh(server, provider, first.refresh_token);

@@ -39,9 +39,9 @@ export const read = z.strictObject({
   query: z.string().trim().min(1).max(200).optional().describe('标题或正文中包含的字面文字'),
   author_id: z.int().positive().optional().describe('只读指定来源，使用记录中的 author_id'),
   by: z.enum(['published', 'occurred']).default('published')
-    .describe('按发布日（UTC）或经历日期筛选。未填写经历日期时采用发布日。'),
+    .describe('按发布日（UTC）或经历日期筛选。经历日期与查询区间相交即匹配，未填写时采用发布日。'),
   from: z.iso.date().optional().describe('包含此日及之后，格式 YYYY-MM-DD'),
   to: z.iso.date().optional().describe('包含此日及之前，格式 YYYY-MM-DD'),
   limit: z.int().min(1).max(100).default(20),
-  before: z.int().positive().optional().describe('翻页时传入上一页的 next_before，其他筛选不变'),
+  before: z.int().positive().optional().describe('翻页时传入上一页的 next_before，其他筛选不变。next_before 为空表示已读完'),
 }).refine(p => !p.from || !p.to || p.from <= p.to, '开始日不能晚于结束日');
