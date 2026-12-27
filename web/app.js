@@ -1,4 +1,4 @@
-import { connectionConfig } from './connection.js';
+import { connectionConfig, permission } from './connection.js';
 
 const $ = id => document.getElementById(id);
 const form = $('search');
@@ -261,8 +261,7 @@ function setup(app) {
     return issued;
   }
   const paused = app.state === 'paused';
-  const permission = { post: '仅发布', read: '读取全部经历', both: '发布并读取全部经历' };
-  $('setupHint').textContent = paused ? '请先恢复接入' : permission[app.access];
+  $('setupHint').textContent = paused ? '请先恢复接入' : appName(app) + ' · #' + app.id + ' · ' + permission[app.access];
   $('setupNote').textContent = oneTimeKeys
     ? '直接粘贴给可信的智能体。云端不保存明文密钥；刷新后再次获取会签发新的连接凭据，如需作废旧凭据请点「轮换密钥」或「解除接入」。'
     : '直接粘贴给本机可信的智能体。配置可重复使用。';
@@ -275,10 +274,14 @@ function setup(app) {
     const button = $(id);
     button.disabled = paused;
     click(button, async () => {
+      const fields = $('settings').elements;
+      if (fields.alias.value.trim() !== (app.alias ?? '') || fields.access.value !== app.access) {
+        throw new Error('显示名称或权限尚未保存，请先保存更改。');
+      }
       const request = ++previewRequest;
       const issued = await credential();
       if (request !== previewRequest) return;
-      const text = connectionConfig(issued, location.origin)[format];
+      const text = connectionConfig(issued, location.origin, appName(app))[format];
       if (format !== 'guide') return previewConfig(label, text);
       try {
         await navigator.clipboard.writeText(text);
@@ -346,8 +349,7 @@ function renderEntry(entry) {
   const snippet = entry.title ? preview : preview.slice(title.length).trim();
   cell.append(link(title || '记录 #' + entry.id, '#entries/' + entry.id));
   if (snippet) cell.append(element('small', snippet.split('\n')[0].replace(/^#+\s+/, '')));
-  const source = sources.find(a => a.id === entry.author_id);
-  const author = element('div', source ? appName(source) : entry.author);
+  const author = element('div', entry.author);
   author.append(element('small', '来源 #' + entry.author_id));
   return [cell, author, count(entry.length), stamp(entry.created_at)];
 }

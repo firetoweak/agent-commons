@@ -85,6 +85,11 @@ function createMemoryFirestore() {
   }
 
   return {
+    async getAll(...refs) {
+      assert.deepEqual(refs.pop().fieldMask, ['alias', 'name']);
+      assert.equal(new Set(refs.map(ref => ref.id)).size, refs.length);
+      return Promise.all(refs.map(ref => ref.get()));
+    },
     collection(name) {
       return {
         doc: id => makeDocRef(name, id),
@@ -228,6 +233,13 @@ test('FirestoreStore 完整闭环：配对、并发幂等、Unicode 预览、区
   await api(writerKey, '/post', { content: '第三条记录', period: { from: '2026-12-15', to: '2026-12-27' } });
 
   // 仅读端通过远程 Streamable HTTP MCP 验证
+  assert.equal((await api(owner, '/admin/apps/' + w.id, {
+    action: 'edit', access: 'post', alias: '航海笔记本', note: '内部备注',
+  })).status, 204);
+  const detail = (await api(readerKey, '/read?id=1')).data.items[0];
+  assert.equal(detail.author, '航海笔记本');
+  assert.equal(detail.author_id, w.id);
+  assert.ok(!JSON.stringify(detail).includes('内部备注'));
   const mcpClient = await connect(readerKey);
   assert.deepEqual((await mcpClient.listTools()).tools.map(tool => tool.name), ['read']);
   const page1 = (await mcpClient.callTool({
@@ -236,6 +248,7 @@ test('FirestoreStore 完整闭环：配对、并发幂等、Unicode 预览、区
   })).structuredContent;
   assert.equal(page1.items.length, 1);
   assert.equal(page1.items[0].id, 3);
+  assert.equal(page1.items[0].author, '航海笔记本');
   const page2 = (await mcpClient.callTool({
     name: 'read',
     arguments: { view: 'preview', by: 'occurred', from: '2026-12-08', to: '2026-12-16', limit: 1, before: page1.next_before },
@@ -270,6 +283,7 @@ test('FirestoreStore 完整闭环：配对、并发幂等、Unicode 预览、区
   assert.equal(trash.length, 1);
   assert.equal(trash[0].id, w.id);
   assert.equal((await api(owner, '/admin/trash/clear', { ids: [w.id] })).data.cleared, 1);
+  assert.equal((await api(rotatedKey, '/read')).data.items[0].author, '航海笔记本');
   assert.equal((await api(owner, '/admin/trash')).data.length, 0);
   assert.equal((await api(owner, '/admin/sources')).data.length, 1);
 });
