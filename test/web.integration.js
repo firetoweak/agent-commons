@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 import { start, newKey } from './support.js';
 
-test('看板丢失审批响应后可复用密钥，试发重试与手机端撤销生效', async t => {
+test('看板丢失审批响应后可复用密钥，密钥管理与手机端撤销生效', async t => {
   const { url, api, owner } = await start(t);
   const browser = await chromium.launch({ channel: 'chrome', headless: true });
   t.after(() => browser.close());
@@ -39,15 +39,13 @@ test('看板丢失审批响应后可复用密钥，试发重试与手机端撤�
   await button('显示密钥').click();
   assert.equal((await api(owner, '/admin/apps')).data.length, 1);
   assert.equal((await api(key, '/read')).status, 403);
-  await page.locator('#trial input').fill('春季航线回顾');
-  const content = '## 航海日志\n\n' + '白帆号。'.repeat(2000) + '\n\n<img src=x>';
-  await page.locator('#trial textarea').fill(content);
-  await button('发布经历').click();
-  await button('发布经历').click();
-  await page.getByText(/未重复发布/).waitFor();
+  assert.equal(await page.locator('#panel :is(input:not([readonly]), textarea):visible').count(), 0);
   await button('关闭').click();
   assert.ok(!(await page.locator('#secret').inputValue()));
   assert.ok(!(await revealed.textContent()));
+  assert.equal((await api(owner, '/admin/entries')).data.items.length, 0);
+  const content = '## 航海日志\n\n' + '白帆号。'.repeat(2000) + '\n\n<img src=x>';
+  assert.equal((await api(key, '/post', { title: '春季航线回顾', content })).status, 201);
   await page.locator('#entryNav').click();
   await page.getByRole('link', { name: '春季航线回顾' }).click();
   await page.locator('#body h2').waitFor();
@@ -69,6 +67,7 @@ test('看板丢失审批响应后可复用密钥，试发重试与手机端撤�
   page.once('dialog', dialog => dialog.accept());
   await button('重置密钥').click();
   await button('显示密钥').click();
+  assert.equal(await page.locator('#panel :is(input:not([readonly]), textarea):visible').count(), 0);
   const rotated = await revealed.textContent();
   assert.ok(rotated && rotated !== key);
   assert.equal((await api(rotated, '/read')).status, 200);

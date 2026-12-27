@@ -171,7 +171,7 @@ function profile(app) {
     await api('/admin/apps/' + app.id, { action: 'rotate', key });
     $('details').replaceChildren();
     $('actions').replaceChildren();
-    showKey(appName(app), key, paused ? 'read' : app.access);
+    showKey(appName(app), key);
     $('panelTitle').textContent = '新密钥 · ' + appName(app);
     panel.showModal();
   });
@@ -367,7 +367,7 @@ function manage(app) {
         throw new Error('接入状态或权限已变化，请关闭后刷新核对。');
       }
       if (app) closePanel();
-      else showKey(name, key, access);
+      else showKey(name, key);
       await refresh();
     } finally {
       $('close').disabled = false;
@@ -376,30 +376,11 @@ function manage(app) {
   panel.showModal();
 }
 
-function showKey(name, key, access) {
+function showKey(name, key) {
   $('panelTitle').textContent = name + ' 已接入';
   grant.hidden = true;
   $('issued').hidden = false;
   $('secret').value = key;
-  $('trial').hidden = access === 'read';
-  $('trial').reset();
-  $('receipt').textContent = '';
-  let previous = '';
-  let retry;
-  submit($('trial'), async () => {
-    const content = $('trial').elements.content.value;
-    if (!content.trim()) throw new Error('请填写经历正文。');
-    const title = $('trial').elements.title.value.trim() || undefined;
-    const draft = JSON.stringify([title, content]);
-    if (previous !== draft) retry = crypto.randomUUID();
-    previous = draft;
-    const result = await api('/post', { title, content, idempotency_key: retry }, key);
-    $('receipt').textContent = (result.replayed ? '重试成功，未重复发布' : '已发布') + ' · 记录 #' + result.id;
-    const view = link('查看经历', '#entries/' + result.id);
-    $('receipt').append('　', view);
-    clearFilters();
-    await refresh();
-  });
 }
 
 click($('create'), () => manage());
@@ -419,7 +400,6 @@ function closePanel() {
   revealKey(false);
   $('secret').value = '';
   $('copyKey').textContent = '复制应用密钥';
-  $('trial').onsubmit = null;
   grant.onsubmit = null;
   $('panelError').textContent = '';
   panel.close();

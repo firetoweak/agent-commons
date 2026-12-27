@@ -15,7 +15,7 @@
 ::selection { background: #bbe7d5; color: var(--ink); }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-:empty:is(#notice, #panelError, #receipt, #actions) { display: none; }
+:empty:is(#notice, #panelError, #actions) { display: none; }
 body, h1, h2, p { margin: 0; }
 .wrap { width: min(1440px, 94%); margin: auto; }
 header { background: white; border-bottom: 1px solid var(--line); }
@@ -64,7 +64,7 @@ svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width:
 .command { margin-top: 8px; }
 .command { padding: 12px 14px; border-radius: 8px; background: var(--tint); justify-content: space-between; }
 code { font: .86rem/1.55 Consolas, monospace; overflow-wrap: anywhere; }
-#login, #grant, #trial, #issued { display: grid; gap: 16px; margin-top: 22px; }
+#login, #grant, #issued { display: grid; gap: 16px; margin-top: 22px; }
 #secret, #visibleKey { margin-top: 8px; }
 #visibleKey { display: block; padding: 10px 12px; background: var(--paper); border: 1px solid var(--line); border-radius: 8px; user-select: all; }
 .keyActions { display: grid; grid-template-columns: 1fr 1.4fr; gap: 8px; }
@@ -132,8 +132,6 @@ dialog[open] { animation: reveal 180ms ease-out; }
 dialog::backdrop { background: #122b2b59; }
 dialog p { margin: 8px 0; }
 #actions { margin-top: 20px; }
-#trial { border-top: 1px solid var(--line); padding-top: 20px; margin-top: 6px; }
-#receipt { margin: 0; color: var(--accent); }
 #panelError { color: #a33420; }
 #notice {
   position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); width: max-content; max-width: 90%;
