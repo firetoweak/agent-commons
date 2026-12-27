@@ -2,6 +2,8 @@ import { timingSafeEqual } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { Problem } from './contracts.js';
 
+export const isAppToken = token => /^acx?_[\w-]{43}$/.test(token);
+
 export function createLocalOwnerAuth(ownerKey) {
   const expected = Buffer.from('Bearer ' + ownerKey);
   return {

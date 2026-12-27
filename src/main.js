@@ -24,12 +24,12 @@ if (isCloud) {
     ownerUid: process.env.OWNER_UID,
     firebase,
   });
-  const allowedHosts = process.env.ALLOWED_HOSTS
-    ? process.env.ALLOWED_HOSTS.split(',').map(v => v.trim()).filter(Boolean)
-    : undefined;
+  const list = value => value?.split(',').map(v => v.trim()).filter(Boolean);
+  const allowedHosts = list(process.env.ALLOWED_HOSTS);
+  const mcpAllowedOrigins = list(process.env.MCP_ALLOWED_ORIGINS);
   const store = new FirestoreStore(db);
   const port = Number(process.env.PORT ?? 8080);
-  const server = createApp(store, ownerAuth, { mode: 'cloud', allowedHosts }).listen(port, '0.0.0.0', error => {
+  const server = createApp(store, ownerAuth, { mode: 'cloud', allowedHosts, mcpAllowedOrigins }).listen(port, '0.0.0.0', error => {
     if (error) throw error;
     console.log('Agent Commons (cloud) listening on 0.0.0.0:' + server.address().port);
   });

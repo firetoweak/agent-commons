@@ -1,5 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
+import { Client, StreamableHTTPClientTransport, UnauthorizedError } from '@modelcontextprotocol/client';
+import { clientAuth } from './oauth-support.js';
 import { chromium } from 'playwright-core';
 import { start, newKey } from './support.js';
 import { startCloud } from './cloud-support.js';
@@ -27,6 +31,11 @@ test('审批重试后分别复制说明和令牌，手机端可解除接入', as
     name: 'owner.key', mimeType: 'text/plain', buffer: Buffer.from(owner),
   });
   await page.locator('#appNav').click();
+  await button('复制 MCP 地址').click();
+  assert.equal(await page.evaluate(() => window.copied), url + '/mcp');
+  await button('复制给智能体').click();
+  assert.match(await page.evaluate(() => window.copied), /OAuth/);
+  assert.equal((await api(owner, '/admin/apps')).data.length, 0);
   await page.locator('#create').click();
   await page.getByLabel('应用名称').fill('试航日志');
   // 服务端已完成授权，但首次响应未能到达浏览器。
@@ -45,6 +54,7 @@ test('审批重试后分别复制说明和令牌，手机端可解除接入', as
   assert.equal(await page.locator('#profile').getByText(/acx?_[\w-]{43}/).count(), 0);
   assert.equal(await page.locator('#configText').inputValue(), '');
   await page.reload();
+  await manual.click();
   await button('复制连接令牌').click();
   await page.waitForFunction(() => !!window.copied);
   const key = await page.evaluate(() => window.copied);
@@ -79,10 +89,11 @@ test('审批重试后分别复制说明和令牌，手机端可解除接入', as
   assert.ok(!guide.includes(key) && !/acx?_[\w-]{43}/.test(guide));
   assert.ok(guide.includes(url + '/mcp') && guide.includes('tools/list') && !guide.includes('/connect'));
   assert.ok(await copy('复制给智能体') === guide);
+  await manual.click();
   assert.ok(await copy('复制连接令牌') === key);
+  assert.ok(await copy('复制请求头值') === 'Bearer ' + key);
   const client = await connect(key);
   assert.deepEqual((await client.listTools()).tools.map(t => t.name), ['post']);
-  await page.locator('#setupPreview summary').click();
   const preview = async name => {
     await page.evaluate(() => { window.copied = '原内容'; });
     await button(name).click();
@@ -94,6 +105,9 @@ test('审批重试后分别复制说明和令牌，手机端可解除接入', as
     assert.ok(await copy('复制') === text);
     return text;
   };
+  const generic = await preview('查看通用 MCP 配置');
+  assert.ok(generic.includes(url + '/mcp') && generic.includes('Authorization: Bearer ' + key));
+  assert.ok(!/Codex|Konden|mcp_servers/.test(generic));
   const mcp = await preview('查看 MCP 示例（TOML）');
   assert.ok(guide.includes('试航日志') && guide.includes('#1') && !/Codex|config\.toml|mcp_servers/.test(guide));
   assert.ok(mcp.includes('[mcp_servers.commons_1]') && mcp.includes('Bearer ' + key));
@@ -234,12 +248,7 @@ test('登录配置出错不降级到本机密钥入口', async t => {
   await button('打开看板').waitFor();
 });
 
-test('云端登录和审批隔离，按需签发，改名不补发，退出后清理配置', { timeout: 30000 }, async t => {
-  const { url, api } = await startCloud(t);
-  const { page, button } = await openPage(t);
-  const appKey = newKey();
-  const app = (await api(appKey, '/pair', { name: '试航笔记' })).data;
-  const host = url.replace('127.0.0.1', 'localhost');
+async function mockFirebase(page) {
   // 只在本机模拟 Firebase 浏览器边界，不向外部提供账号或发请求。
   await page.route('https://**/*', route => {
     const name = new URL(route.request().url()).pathname.split('/').pop();
@@ -264,6 +273,15 @@ test('云端登录和审批隔离，按需签发，改名不补发，退出后�
       `,
     });
   });
+}
+
+test('云端登录和审批隔离，按需签发，改名不补发，退出后清理配置', { timeout: 30000 }, async t => {
+  const { url, api } = await startCloud(t);
+  const { page, button } = await openPage(t);
+  const appKey = newKey();
+  const app = (await api(appKey, '/pair', { name: '试航笔记' })).data;
+  const host = url.replace('127.0.0.1', 'localhost');
+  await mockFirebase(page);
   let issued = 0;
   page.on('request', req => { if (req.url().endsWith('/key')) issued++; });
   await page.setViewportSize({ width: 375, height: 812 });
@@ -300,10 +318,13 @@ test('云端登录和审批隔离，按需签发，改名不补发，退出后�
     await release.promise;
     await route.fulfill({ response });
   }, { times: 1 });
+  const manual = page.locator('#setupPreview summary');
+  await manual.click();
   await tokenButton.click();
   await sent;
   await page.getByText('返回接入管理').click();
   await page.locator('#apps a').filter({ hasText: '试航笔记' }).click();
+  await manual.click();
   await tokenButton.waitFor();
   assert.ok(await page.evaluate(() => !window.copied));
   const pendingToken = copy(tokenButton);
@@ -317,19 +338,22 @@ test('云端登录和审批隔离，按需签发，改名不补发，退出后�
   await page.locator('#profileName').filter({ hasText: '青屿笔记' }).waitFor();
   const renamed = await copy(guideButton);
   assert.ok(renamed.includes('青屿笔记') && !renamed.includes(issuedKey));
+  await manual.click();
   assert.ok(await copy(tokenButton) === issuedKey);
   assert.equal(issued, 1);
   await button('暂停接入').click();
   await button('恢复接入').waitFor();
+  await manual.click();
   assert.ok(await guideButton.isDisabled() && await tokenButton.isDisabled());
   await button('恢复接入').click();
   await button('暂停接入').waitFor();
   let rotationPrompt;
   page.once('dialog', dialog => { rotationPrompt = dialog.message(); return dialog.accept(); });
   await button('轮换密钥').click();
-  assert.match(rotationPrompt, /私有凭据框/);
+  assert.match(rotationPrompt, /OAuth.*重新授权/);
   assert.doesNotMatch(rotationPrompt, /给智能体/);
   await page.getByText(/密钥已轮换/).waitFor();
+  await manual.click();
   const next = await copy(tokenButton);
   assert.ok(next !== issuedKey);
   assert.equal((await api(issuedKey, '/read')).status, 401);
@@ -342,6 +366,7 @@ test('云端登录和审批隔离，按需签发，改名不补发，退出后�
   await login.click();
   await copy(guideButton);
   assert.equal(issued, 1);
+  await manual.click();
   await copy(tokenButton);
   assert.equal(issued, 2);
 });
@@ -358,9 +383,9 @@ test('剪贴板不可用时说明可手选，显示令牌须另行确认，折�
     name: 'owner.key', mimeType: 'text/plain', buffer: Buffer.from(owner),
   });
   await button('复制给智能体').click();
+  const guide = await page.locator('#copyText').inputValue();
+  await page.locator('#setupPreview summary').click();
   const preview = page.locator('#configText');
-  await preview.waitFor();
-  const guide = await preview.inputValue();
   assert.ok(guide.includes('虚构航线') && !/acx?_[\w-]{43}/.test(guide));
   page.once('dialog', d => d.dismiss());
   await button('复制连接令牌').click();
@@ -372,4 +397,48 @@ test('剪贴板不可用时说明可手选，显示令牌须另行确认，折�
   assert.ok(/^acx?_[\w-]{43}$/.test(await preview.inputValue()));
   await page.locator('#setupPreview summary').click();
   await page.waitForFunction(() => !document.querySelector('#configText').value);
+});
+
+test('浏览器授权 · 模拟 Google 所有者登录后沿用已有身份，回到独立 MCP 客户端', { timeout: 25000 }, async t => {
+  const { url, api } = await startCloud(t);
+  const { page, button } = await openPage(t);
+  await mockFirebase(page);
+  const serverUrl = url.replace('127.0.0.1', 'localhost') + '/mcp';
+  const { data: app } = await api(newKey(), '/pair', { name: '蓝帆' });
+  await api('owner-id-token', '/admin/apps/' + app.id, { action: 'approve', access: 'read' });
+  let callback;
+  const listener = createServer((req, res) => {
+    if (req.url.startsWith('/callback?')) callback = new URL(req.url, redirectUrl).searchParams;
+    res.end('ok');
+  }).listen(0, '127.0.0.1');
+  t.after(() => listener.close());
+  await once(listener, 'listening');
+  const redirectUrl = 'http://127.0.0.1:' + listener.address().port + '/callback';
+  const authProvider = clientAuth({ redirectUrl });
+  const transport = () => new StreamableHTTPClientTransport(new URL(serverUrl), { authProvider });
+  const first = transport();
+  const client = new Client({ name: 'demo', version: '1' });
+  t.after(() => client.close());
+  await assert.rejects(client.connect(first), UnauthorizedError);
+  await page.setViewportSize({ width: 375, height: 812 });
+  let keys = 0;
+  page.on('request', req => { if (req.url().endsWith('/key')) keys++; });
+  await page.goto(authProvider.authorizationUrl.href);
+  const login = button('使用 Google 账号登录');
+  await login.click();
+  await page.getByRole('alert').filter({ hasText: '不是本实例的所有者' }).waitFor();
+  assert.equal(await page.locator('#consent').count(), 0);
+  await login.click();
+  await page.getByLabel('应用身份').selectOption(String(app.id));
+  await page.getByText('读取全部经历', { exact: true }).waitFor();
+  assert.equal(await page.getByLabel('访问权限').count(), 0);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await button('允许接入').click();
+  await page.waitForURL(redirectUrl + '**');
+  assert.equal(callback.get('state'), authProvider.state());
+  await first.finishAuth(callback);
+  await client.connect(transport());
+  assert.deepEqual((await client.listTools()).tools.map(tool => tool.name), ['read']);
+  assert.equal((await api('owner-id-token', '/admin/apps')).data.length, 1);
+  assert.equal(keys, 0);
 });

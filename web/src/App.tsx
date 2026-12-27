@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Auth, Owner } from './auth';
+import { Consent } from './Consent';
 import { Board } from './Board';
 import { createClient, messageOf, type Application, type Client } from './request';
 
@@ -11,6 +12,7 @@ export function App({ auth }: { auth: Auth }) {
   const [busy, setBusy] = useState(false);
   const active = useRef<Client | null>(null);
   const cloud = auth.mode === 'firebase';
+  const consent = /^\/consent\/([\w-]+)$/.exec(location.pathname)?.[1];
 
   function reset() {
     active.current?.close();
@@ -72,11 +74,13 @@ export function App({ auth }: { auth: Auth }) {
       {session?.email && <span className="owner-email" id="ownerBadge">{session.email}</span>}
       {session && <button className="link" id="logout" onClick={() => logout()}>{cloud ? '退出登录' : '锁定看板'}</button>}
     </div></header>
-    {session ? <Board client={session.client} initialApps={session.apps} /> :
+    {session && consent ? <Consent uid={consent} client={session.client} apps={session.apps} /> :
+      session ? <Board client={session.client} initialApps={session.apps} /> :
       <main id="gate" aria-busy={busy}>
-        <h1>打开个人看板</h1>
+        <h1>{consent ? '登录以审核 MCP 连接' : '打开个人看板'}</h1>
+        {consent && <p>登录后可查看请求方，再决定是否允许接入。</p>}
         {cloud ? <CloudLogin auth={auth} busy={busy} onError={setError} /> :
-          <LocalLogin unlock={unlock} busy={busy} onError={setError} />}
+          <LocalLogin consent={!!consent} unlock={unlock} busy={busy} onError={setError} />}
         {error && <p className="error" role="alert">{error}</p>}
       </main>}
   </>;
@@ -84,7 +88,7 @@ export function App({ auth }: { auth: Auth }) {
 
 type LoginProps = { busy: boolean; onError(message: string): void };
 
-function LocalLogin({ busy, unlock, onError }: LoginProps & { unlock(key: string): void }) {
+function LocalLogin({ busy, unlock, consent, onError }: LoginProps & { consent: boolean; unlock(key: string): void }) {
   const file = useRef<HTMLInputElement>(null);
   const [copied, setCopied] = useState(false);
   const command = 'Get-Content -Raw .local/owner.key | Set-Clipboard';
@@ -105,7 +109,7 @@ function LocalLogin({ busy, unlock, onError }: LoginProps & { unlock(key: string
       <label htmlFor="ownerKey">或粘贴管理密钥</label>
       <div className="row">
         <input id="ownerKey" type="password" name="key" placeholder="管理密钥" autoComplete="off" required />
-        <button disabled={busy}>打开看板</button>
+        <button disabled={busy}>{consent ? '查看授权请求' : '打开看板'}</button>
       </div>
       <details>
         <summary>在 PowerShell 里复制密钥</summary>

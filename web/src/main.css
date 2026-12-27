@@ -60,6 +60,20 @@ svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width:
 
 #gate { margin: 10vh auto 48px; width: min(480px, 92%); }
 #gate p { margin: 16px 0; }
+#consent { width: min(490px, 92%); margin: clamp(32px, 8vh, 96px) auto; }
+#consent > p { margin: 12px 0; font-size: 1rem; color: var(--ink); }
+#consent .destination { padding-bottom: 20px; border-bottom: 1px solid var(--line); }
+#consent bdi { overflow-wrap: anywhere; }
+#consent form { display: grid; gap: 18px; margin-top: 24px; }
+#consent form > * { min-width: 0; }
+#consent button { flex: 1; }
+#consent .row { margin-top: 8px; }
+.mcp-connection { display: grid; gap: 10px; min-width: 0; }
+.mcp-connection .row { min-width: 0; flex-wrap: wrap; }
+.mcp-connection code { flex: 1 1 280px; min-width: 0; user-select: all; }
+.mcp-connection button { white-space: nowrap; }
+#connections .mcp-connection { padding-block: 20px; margin-bottom: 24px; border-block: 1px solid var(--line); }
+#setupPreview p { margin-block: 10px; }
 #chooseKey, #googleSignIn { width: 100%; }
 .error { color: #a33420; }
 #login { border-top: 1px solid var(--line); padding-top: 22px; }

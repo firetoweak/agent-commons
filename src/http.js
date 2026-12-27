@@ -1,13 +1,15 @@
 import { fileURLToPath } from 'node:url';
 import express from 'express';
+import cors from 'cors';
 import { z } from 'zod';
-import { createLocalOwnerAuth } from './auth.js';
+import { createLocalOwnerAuth, isAppToken } from './auth.js';
 import { application, decision, post, read, Problem } from './contracts.js';
-import { serveMcp } from './mcp.js';
+import { installOAuth, mcpClientPaths } from './oauth/routes.js';
+import { mcpHandler } from './mcp.js';
 
 function appToken(req) {
-  const token = /^Bearer (acx?_[A-Za-z0-9_-]{43})$/.exec(req.get('authorization'))?.[1];
-  if (!token) throw new Problem(401, '请提供独立的应用凭据。');
+  const token = /^Bearer (\S+)$/i.exec(req.get('authorization'))?.[1];
+  if (!isAppToken(token)) throw new Problem(401, '请提供独立的应用凭据。');
   return token;
 }
 
@@ -48,6 +50,17 @@ export function createApp(store, ownerKeyOrAuth, options = {}) {
     ? new Set(options.allowedHosts.map(h => h.toLowerCase()))
     : null;
   const csp = buildCsp(ownerAuth);
+  const webOrigins = new Set((options.mcpAllowedOrigins ?? []).map(value => {
+    const url = URL.parse(value);
+    if (!url || !['https:', 'http:'].includes(url.protocol) || url.origin !== value) {
+      throw new Error('MCP_ALLOWED_ORIGINS 需要完整的网页来源，例如 https://example.com');
+    }
+    return url.origin;
+  }));
+  const mcpCors = cors({
+    origin: true, methods: ['GET', 'POST', 'OPTIONS'],
+    exposedHeaders: ['WWW-Authenticate', 'MCP-Protocol-Version', 'Mcp-Session-Id'],
+  });
 
   const app = express();
   app.disable('x-powered-by');
@@ -60,31 +73,28 @@ export function createApp(store, ownerKeyOrAuth, options = {}) {
       'X-Content-Type-Options': 'nosniff',
       'Referrer-Policy': 'no-referrer',
     });
-    const host = req.get('host');
+    const host = req.get('host')?.toLowerCase();
+    const local = ['127.0.0.1', 'localhost'].some(name => host === name + ':' + req.socket.localPort);
+    if (!host || (!isCloud && !local)) throw new Problem(403, '不允许通过此主机名访问。');
+    const https = isCloud && (req.secure || !local);
+    const issuer = URL.parse((https ? 'https://' : 'http://') + host);
+    if (!issuer || (host !== issuer.host && host !== issuer.hostname + (https ? ':443' : ':80'))) {
+      throw new Problem(403, '无效的主机名。');
+    }
+    if (allowedHosts && !allowedHosts.has(host) && !allowedHosts.has(issuer.hostname)) {
+      throw new Problem(403, '不允许通过此主机名访问。');
+    }
+    res.locals.origin = issuer.origin;
     const origin = req.get('origin');
-    if (isCloud) {
-      if (!host) throw new Problem(403, '缺少 Host 请求头。');
-      const hostLower = host.toLowerCase();
-      const hostName = hostLower.split(':')[0];
-      if (allowedHosts && !allowedHosts.has(hostLower) && !allowedHosts.has(hostName)) {
-        throw new Problem(403, '不允许通过此主机名访问。');
+    if (origin !== undefined && origin !== issuer.origin) {
+      if (!isCloud || !webOrigins.has(origin) || !mcpClientPaths.has(req.path)) {
+        throw new Problem(403, '不允许此网页来源访问。');
       }
-      if (origin) {
-        const forwardedProto = req.get('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase();
-        const proto = forwardedProto || req.protocol;
-        const expectedOrigin = proto + '://' + host;
-        if (origin !== expectedOrigin) {
-          throw new Problem(403, '仅支持同源访问。');
-        }
-      }
-    } else {
-      if (!['127.0.0.1', 'localhost'].some(name => host === name + ':' + req.socket.localPort)
-        || (origin && origin !== 'http://' + host)) {
-        throw new Problem(403, '仅支持本机同源访问。');
-      }
+      return mcpCors(req, res, next);
     }
     next();
   });
+  const authorizeMcp = installOAuth(app, store, ownerAuth);
   app.use(express.json({ limit: '512kb' }));
   app.use(express.urlencoded({ extended: false, limit: '512kb' }));
 
@@ -103,7 +113,7 @@ export function createApp(store, ownerKeyOrAuth, options = {}) {
     res.status(result.replayed ? 200 : 201).json(result);
   });
   app.get('/read', async (req, res) => res.json(await store.call(appToken(req), 'read', filters(req))));
-  app.post('/mcp', async (req, res) => serveMcp(req, res, store, appToken(req)));
+  app.post('/mcp', authorizeMcp, mcpHandler(store));
   app.all('/mcp', (req, res) => res.set('Allow', 'POST').sendStatus(405));
 
   app.use('/admin', async (req, res, next) => {
