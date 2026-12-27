@@ -151,6 +151,31 @@ function renderTrash(archives) {
     : empty('回收站为空', '暂无已移除的接入记录。'));
 }
 
+const configDialog = $('configDialog');
+const configText = $('configText');
+$('closeConfig').onclick = () => configDialog.close();
+configDialog.onclose = () => { configText.value = ''; };
+
+function previewConfig(title, text, status = '') {
+  $('configTitle').textContent = title;
+  $('configStatus').textContent = status;
+  configText.value = text;
+  configDialog.showModal();
+  configText.style.height = 'auto';
+  configText.style.height = configText.scrollHeight + 4 + 'px';
+}
+
+click($('copyConfig'), async () => {
+  try {
+    await navigator.clipboard.writeText(configText.value);
+    $('configStatus').textContent = '已复制';
+  } catch {
+    configText.focus();
+    configText.select();
+    $('configStatus').textContent = '请手动复制选中的内容';
+  }
+});
+
 function setup(app) {
   const base = '/admin/apps/' + app.id;
   async function credential() {
@@ -164,31 +189,25 @@ function setup(app) {
   const permission = { post: '仅发布', read: '读取全部经历', both: '发布并读取全部经历' };
   $('setupHint').textContent = paused ? '请先恢复接入' : permission[app.access];
   $('setupPreview').open = false;
-  const fallback = $('manualCopy');
-  const clear = () => { fallback.hidden = true; fallback.value = ''; };
-  clear();
-  fallback.onblur = clear;
   for (const [id, format, label] of [
     ['copyGuide', 'guide', '智能体接入说明'],
-    ['copyMcp', 'mcp', 'Codex TOML 配置'],
-    ['copyHttp', 'http', 'PowerShell 示例'],
+    ['previewMcp', 'mcp', 'MCP 配置 · Codex TOML'],
+    ['previewHttp', 'http', 'HTTP 调用代码 · PowerShell'],
   ]) {
     const button = $(id);
     button.disabled = paused;
     click(button, async () => {
-      clear();
       const issued = await credential();
+      if (configDialog.open) return;
       const text = connectionConfig(issued, location.origin)[format];
+      if (format !== 'guide') return previewConfig(label, text);
       try {
         await navigator.clipboard.writeText(text);
         notify('已复制' + label);
-      } catch (error) {
-        if (navigator.clipboard && error.name !== 'NotAllowedError') throw error;
-        fallback.value = text;
-        fallback.hidden = false;
-        fallback.focus();
-        fallback.select();
-        notify('浏览器未允许自动复制，请手动复制选中的内容');
+      } catch {
+        previewConfig(label, text, '请手动复制选中的内容');
+        configText.focus();
+        configText.select();
       }
     });
   }
@@ -306,8 +325,7 @@ function show(id) {
   document.title = title + ' · Agent Commons';
 }
 async function route() {
-  $('manualCopy').value = '';
-  $('manualCopy').hidden = true;
+  if (configDialog.open) configDialog.close();
   const [, page, value] = /^#(apps|entries|trash)(?:\/(\d+))?$/.exec(location.hash) ?? ['', 'entries'];
   const apps = page === 'apps';
   $('entryNav').classList.toggle('selected', page === 'entries');

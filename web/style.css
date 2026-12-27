@@ -89,7 +89,10 @@ nav a:hover, nav a.selected { color: var(--accent); background: #dceee6; text-de
 #setup .row { flex-wrap: wrap; margin: 4px 0; }
 #setup summary { color: var(--accent); font-size: .9rem; }
 #setupHint { color: var(--muted); font-size: .86rem; }
-#setupPreview p { margin: 10px 0; }
+#configDialog { width: min(680px, 94vw); }
+#configText { font: .9rem/1.6 Consolas, monospace; background: var(--paper); max-height: 55vh; }
+#configDialog .row { margin-top: 16px; }
+#configStatus { color: var(--accent); font-size: .9rem; }
 #setup > * { min-width: 0; }
 section > div > table { width: 100%; border-spacing: 0; table-layout: fixed; background: white; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; font-size: .89rem; }
 th, td { padding: 13px 16px; text-align: left; overflow-wrap: anywhere; }

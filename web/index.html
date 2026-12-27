@@ -113,11 +113,10 @@
         <details id="setupPreview">
           <summary>手动配置 MCP 或 HTTP</summary>
           <div class="row">
-            <button id="copyMcp">复制 MCP 配置</button>
-            <button id="copyHttp">复制 HTTP 示例</button>
+            <button id="previewMcp" aria-haspopup="dialog">查看 MCP 配置</button>
+            <button id="previewHttp" aria-haspopup="dialog">查看 HTTP 调用代码</button>
           </div>
         </details>
-        <textarea id="manualCopy" rows="4" aria-label="手动复制接入内容" readonly hidden></textarea>
       </section>
       <form id="settings">
         <label>显示名称<input name="alias" maxlength="60"></label>
@@ -129,6 +128,17 @@
     </section>
   </main>
 
+  <dialog id="configDialog" aria-labelledby="configTitle">
+    <div class="heading">
+      <h2 id="configTitle"></h2>
+      <button class="link" id="closeConfig">关闭</button>
+    </div>
+    <textarea id="configText" aria-labelledby="configTitle" readonly spellcheck="false"></textarea>
+    <div class="row">
+      <button class="primary" id="copyConfig">复制</button>
+      <span id="configStatus" role="status"></span>
+    </div>
+  </dialog>
   <dialog id="panel" aria-labelledby="panelTitle">
     <div class="heading"><h2 id="panelTitle"></h2><button id="close" class="link">关闭</button></div>
     <div id="details"></div>

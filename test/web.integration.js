@@ -73,9 +73,20 @@ test('审批重试后直接复制完整配置，手机端可解除接入', async
   const client = await connect(guide.match(/Bearer ([\w-]+)/)[1]);
   assert.deepEqual((await client.listTools()).tools.map(t => t.name), ['post']);
   await page.locator('#setupPreview summary').click();
-  const mcp = await copy('复制 MCP 配置');
+  const preview = async name => {
+    await page.evaluate(() => { window.copied = '原内容'; });
+    await button(name).click();
+    const dialog = page.locator('#configDialog');
+    await dialog.waitFor();
+    const text = await dialog.locator('textarea').inputValue();
+    assert.ok(await page.evaluate(() => window.copied) === '原内容');
+    assert.ok(await copy('复制') === text);
+    await dialog.getByRole('button', { name: '关闭' }).click();
+    return text;
+  };
+  const mcp = await preview('查看 MCP 配置');
   assert.ok(guide.includes(mcp) && mcp.includes('[mcp_servers.commons_1]') && mcp.includes('Bearer ' + key));
-  const post = await copy('复制 HTTP 示例');
+  const post = await preview('查看 HTTP 调用代码');
   assert.ok(post.includes('/post') && !post.includes('/read'));
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await page.getByLabel('显示名称').fill('航线日报');
@@ -83,7 +94,7 @@ test('审批重试后直接复制完整配置，手机端可解除接入', async
   await button('保存更改').click();
   await page.locator('#profileName').filter({hasText:'航线日报'}).waitFor();
   await page.locator('#setupPreview summary').click();
-  const read = await copy('复制 HTTP 示例');
+  const read = await preview('查看 HTTP 调用代码');
   assert.ok(read.includes('/read') && !read.includes('/post'));
   assert.equal((await api(key, '/read')).status, 200);
   page.once('dialog', dialog => dialog.accept());
