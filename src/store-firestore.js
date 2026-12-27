@@ -379,6 +379,22 @@ export class FirestoreStore {
     });
   }
 
+  // 仅查询本页出现的来源。旧记录保留注册名快照，无需回写历史。
+  async #formatPage(entries, view) {
+    if (!entries.length) return [];
+    const ids = [...new Set(entries.map(e => e.author_id))];
+    const apps = await this.db.getAll(...ids.map(id => this.appsCol.doc(String(id))),
+      { fieldMask: ['alias', 'name'] });
+    const names = new Map(apps.map(doc => {
+      const app = doc.data();
+      return [doc.id, app?.alias || app?.name];
+    }));
+    return entries.map(entry => ({
+      ...formatEntry(entry, view),
+      author: names.get(String(entry.author_id)) || entry.author,
+    }));
+  }
+
   async read({ id = null, view = 'full', query = null, author_id = null, by = 'published', from = null, to = null, limit = 20, before = null }) {
     const filter = { id, author_id, query, by, from, to, before };
     if (id !== null) {
@@ -386,7 +402,7 @@ export class FirestoreStore {
       if (!snap.exists) return { items: [], next_before: null };
       const entry = snap.data();
       if (!matchesEntry(entry, filter)) return { items: [], next_before: null };
-      return { items: [formatEntry(entry, view)], next_before: null };
+      return { items: await this.#formatPage([entry], view), next_before: null };
     }
 
     const matched = [];
@@ -412,7 +428,7 @@ export class FirestoreStore {
     const more = matched.length > limit;
     if (more) matched.pop();
     return {
-      items: matched.map(entry => formatEntry(entry, view)),
+      items: await this.#formatPage(matched, view),
       next_before: more ? matched.at(-1).id : null,
     };
   }

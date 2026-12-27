@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { once } from 'node:events';
 import { newKey, start } from './support.js';
-import { connectionConfig } from '../web/connection.js';
+import { manualToml, serverName } from '../web/src/connection.ts';
 
 // 仅用 Codex 本身的 MCP 客户端。临时配置、临时线程，不发送模型请求。
 test('Codex App Server 发现并调用 post / read', { timeout: 45000 }, async t => {
@@ -24,10 +24,10 @@ test('Codex App Server 发现并调用 post / read', { timeout: 45000 }, async t
   await api(owner, '/admin/apps/' + app.id, { action: 'approve', access: 'both' });
   const home = mkdtempSync(join(tmpdir(), 'commons-codex-'));
   const issued = await api(owner, '/admin/apps/' + app.id + '/key', {});
-  const config = connectionConfig(issued.data, url);
-  writeFileSync(join(home, 'config.toml'), config.guide.slice(config.guide.indexOf('[mcp_servers.'), config.guide.lastIndexOf('\n')), { mode: 0o600 });
+  const config = manualToml({ ...issued.data, origin: url });
+  writeFileSync(join(home, 'config.toml'), config, { mode: 0o600 });
   const child = spawn('codex', ['app-server', '--stdio'], {
-    cwd: tmpdir(), windowsHide: true,
+    cwd: tmpdir(), windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'],
     env: { ...process.env, CODEX_HOME: home },
   });
   const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
@@ -46,12 +46,13 @@ test('Codex App Server 发现并调用 post / read', { timeout: 45000 }, async t
   const timer = setTimeout(() => child.kill(), 40000);
   t.after(async () => {
     if (child.exitCode === null && child.signalCode === null && child.pid) {
-      const exited = once(child, 'exit');
+      const closed = once(child, 'close');
       child.stdin.end();
-      await exited;
+      await closed;
     }
     clearTimeout(timer);
-    await rm(home, { recursive: true, force: true, maxRetries: 15 });
+    // Windows 上 App Server 退出后，临时目录的文件句柄可能仍在释放。
+    await rm(home, { recursive: true, force: true, maxRetries: 24 });
   });
   await once(child, 'spawn');
   await request('initialize', {
@@ -60,7 +61,7 @@ test('Codex App Server 发现并调用 post / read', { timeout: 45000 }, async t
   });
   child.stdin.write('{"method":"initialized","params":{}}\n');
   const { thread } = await request('thread/start', { ephemeral: true, cwd: tmpdir() });
-  const scope = { threadId: thread.id, server: config.server };
+  const scope = { threadId: thread.id, server: serverName(app.id) };
   const status = await request('mcpServerStatus/list', { threadId: thread.id, serverName: scope.server });
   assert.deepEqual(Object.keys(status.data[0]?.tools ?? {}).sort(), ['post', 'read']);
   const call = (tool, args) => request('mcpServer/tool/call', { ...scope, tool, arguments: args });

@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 import { start, newKey } from './support.js';
+import { startCloud } from './cloud-support.js';
 
-test('审批重试后直接复制完整配置，手机端可解除接入', async t => {
-  const { url, api, owner, connect } = await start(t);
+async function openPage(t) {
   const browser = await chromium.launch({ channel: 'chrome', headless: true });
   t.after(() => browser.close());
   const page = await browser.newPage();
@@ -15,6 +15,13 @@ test('审批重试后直接复制完整配置，手机端可解除接入', async
   const button = name => page.getByRole('button', { name, exact: true });
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
+  t.after(() => assert.deepEqual(errors, []));
+  return { page, button };
+}
+
+test('审批重试后直接复制完整配置，手机端可解除接入', async t => {
+  const { url, api, owner, connect } = await start(t);
+  const { page, button } = await openPage(t);
   await page.goto(url);
   await page.locator('#keyFile').setInputFiles({
     name: 'owner.key', mimeType: 'text/plain', buffer: Buffer.from(owner),
@@ -35,7 +42,8 @@ test('审批重试后直接复制完整配置，手机端可解除接入', async
   await button('复制给智能体').waitFor();
   assert.ok(await page.locator('#panel').isHidden());
   await manual.click();
-  assert.equal(await page.locator('#profile').getByText(/密钥/).count(), 0);
+  assert.equal(await page.locator('#profile').getByText(/acx?_[\w-]{43}/).count(), 0);
+  assert.equal(await page.locator('#configText').inputValue(), '');
   await page.reload();
   await button('复制给智能体').click();
   await page.waitForFunction(() => !!window.copied);
@@ -84,19 +92,28 @@ test('审批重试后直接复制完整配置，手机端可解除接入', async
     assert.ok(await copy('复制') === text);
     return text;
   };
-  const mcp = await preview('查看 MCP 配置');
-  assert.ok(guide.includes(mcp) && mcp.includes('[mcp_servers.commons_1]') && mcp.includes('Bearer ' + key));
+  const mcp = await preview('查看 MCP 示例（TOML）');
+  assert.ok(guide.includes('试航日志') && guide.includes('#1') && !/Codex|config\.toml|mcp_servers/.test(guide));
+  assert.ok(mcp.includes('[mcp_servers.commons_1]') && mcp.includes('Bearer ' + key));
   const post = await preview('查看 HTTP 调用代码');
   assert.ok(post.includes('/post') && !post.includes('/read'));
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await page.getByLabel('显示名称').fill('航线日报');
+  await page.evaluate(() => { window.copied = ''; });
+  await button('复制给智能体').click();
+  await page.locator('#notice').filter({ hasText: '请先保存更改' }).waitFor();
+  assert.ok(await page.evaluate(() => window.copied === ''));
+  await page.locator('#settings textarea').fill('私人备注');
   await page.locator('#settings select').selectOption('read');
   await button('保存更改').click();
   await page.locator('#profileName').filter({hasText:'航线日报'}).waitFor();
+  const renamed = await copy('复制给智能体');
+  assert.ok(renamed.includes('航线日报') && renamed.includes('读取全部经历'));
+  assert.ok(!/私人备注|试航日志|post（/.test(renamed));
   await page.locator('#setupPreview summary').click();
   const read = await preview('查看 HTTP 调用代码');
   assert.ok(read.includes('/read') && !read.includes('/post'));
-  assert.equal((await api(key, '/read')).status, 200);
+  assert.equal((await api(key, '/read')).data.items[0].author, '航线日报');
   page.once('dialog', dialog => dialog.accept());
   const oldUrl = page.url();
   await button('解除接入').click();
@@ -136,5 +153,182 @@ test('审批重试后直接复制完整配置，手机端可解除接入', async
   assert.equal((await api(owner, '/admin/entries?author_id=1')).data.items.length, 1);
   assert.equal((await api(owner, '/admin/sources')).data[0].id, 1);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-  assert.deepEqual(errors, []);
+});
+
+test('来源按需读取，条件切换不串页，详情返回保留翻页，清除后不残留旧条件', async t => {
+  const { url, api, owner } = await start(t);
+  const { page, button } = await openPage(t);
+  const key = newKey();
+  const { data } = await api(key, '/pair', { name: '青屿日志' });
+  await api(owner, '/admin/apps/' + data.id, { action: 'approve', access: 'post' });
+  for (let i = 1; i <= 21; i++) await api(key, '/post', {
+    title: '记录 ' + i,
+    content: '[来源](https://example.org) [本机](/admin/apps) ![图片](https://example.org/img.png)',
+    period: { from: '2020-04-30', to: '2020-05-01' },
+  });
+
+  const requests = [];
+  page.on('request', r => requests.push(new URL(r.url()).pathname));
+  await page.goto(url);
+  await page.locator('#ownerKey').fill(owner);
+  await button('打开看板').click();
+  await button('加载更多记录').click();
+  const first = page.getByRole('link', { name: '记录 1', exact: true });
+  await first.click();
+  const link = page.locator('#body a');
+  await link.first().waitFor();
+  assert.equal(await page.locator('#body a[href^="/"]').count(), 0);
+  assert.equal(await link.filter({ hasText: '来源' }).getAttribute('rel'), 'noopener noreferrer');
+  assert.equal(await page.locator('#body img').count(), 0);
+  await button('返回经历列表').click();
+  await first.waitFor();
+  assert.equal(await page.locator('#entries tbody tr').count(), 21);
+  assert.equal(requests.filter(p => p === '/admin/entries').length, 3);
+  assert.ok(!requests.includes('/admin/sources'));
+  await button('筛选').click();
+  await page.locator('select[name=author_id]').selectOption({ label: '青屿日志 · #1' });
+  await page.locator('select[name=by]').selectOption('occurred');
+  await page.locator('input[name=from]').fill('2020-05-01');
+  await button('筛选').click();
+  await button('筛选').click();
+  const search = page.getByLabel('搜索标题或正文');
+  const held = Promise.withResolvers();
+  const intercepted = page.waitForRequest('**/admin/entries?**');
+  await page.route('**/admin/entries?**', async route => {
+    await held.promise;
+    await route.fulfill({ json: { items: [], next_before: null } });
+  }, { times: 1 });
+  await search.fill('慢查询');
+  await button('查找').click();
+  await intercepted;
+  await search.fill('记录 21');
+  await button('查找').click();
+  await page.getByText('记录 21', { exact: true }).waitFor();
+  held.resolve();
+  await page.locator('#summary').filter({ hasText: '来源 #1' }).waitFor();
+  assert.equal(await page.locator('#entries tbody tr').count(), 1);
+  assert.equal(requests.filter(p => p === '/admin/sources').length, 1);
+  await button('清除筛选').click();
+  await button('加载更多记录').waitFor();
+  assert.equal(await search.inputValue(), '');
+  await button('筛选').click();
+  assert.equal(await page.locator('select[name=author_id]').inputValue(), '');
+  assert.equal(await page.locator('select[name=by]').inputValue(), 'published');
+  assert.equal(await page.locator('input[name=from]').inputValue(), '');
+  await button('锁定看板').click();
+  await button('打开看板').waitFor();
+  assert.equal(await page.locator('#board').count(), 0);
+  assert.ok(await page.evaluate(() => !sessionStorage.getItem('owner')));
+});
+
+test('登录配置出错不降级到本机密钥入口', async t => {
+  const { url } = await start(t);
+  const { page, button } = await openPage(t);
+  await page.route('**/auth-config.json', route => route.fulfill({ status: 503 }), { times: 1 });
+  await page.goto(url);
+  await page.getByRole('alert').waitFor();
+  assert.equal(await page.locator('#ownerKey').count(), 0);
+  await button('重新连接').click();
+  await button('打开看板').waitFor();
+});
+
+test('云端登录和审批隔离，按需签发，改名不补发，退出后清理配置', { timeout: 30000 }, async t => {
+  const { url, api } = await startCloud(t);
+  const { page, button } = await openPage(t);
+  const appKey = newKey();
+  const app = (await api(appKey, '/pair', { name: '试航笔记' })).data;
+  const host = url.replace('127.0.0.1', 'localhost');
+  // 只在本机模拟 Firebase 浏览器边界，不向外部提供账号或发请求。
+  await page.route('https://**/*', route => {
+    const name = new URL(route.request().url()).pathname.split('/').pop();
+    if (!['firebase-app.js', 'firebase-auth.js'].includes(name)) return route.abort();
+    return route.fulfill({
+      contentType: 'application/javascript',
+      headers: { 'Access-Control-Allow-Origin': '*' },
+      body: name === 'firebase-app.js' ? 'export const initializeApp = config => config;' : `
+        export function getAuth() { return {}; }
+        export class GoogleAuthProvider { setCustomParameters() {} }
+        let change, count = 0;
+        export function onAuthStateChanged(auth, listener) {
+          change = listener;
+          change(null);
+          return () => {};
+        }
+        export async function signInWithPopup() {
+          const token = ++count === 1 ? 'stranger-id-token' : 'owner-id-token';
+          change({ email: 'captain-of-a-long-voyage@example.com', getIdToken: async () => token });
+        }
+        export async function signOut() { change(null); }
+      `,
+    });
+  });
+  let issued = 0;
+  page.on('request', req => { if (req.url().endsWith('/key')) issued++; });
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(host + '/#apps');
+  const login = button('使用 Google 账号登录');
+  await login.click();
+  await page.getByRole('alert').filter({ hasText: '不是本实例的所有者' }).waitFor();
+  assert.equal(await page.locator('#board').count(), 0);
+  await login.click();
+  await button('审批').click();
+  await page.getByText('核对码', { exact: false }).filter({ hasText: app.code }).last().waitFor();
+  await page.locator('#grant select').selectOption('both');
+  await button('批准接入').click();
+  const copy = button('复制给智能体');
+  await copy.waitFor();
+  assert.equal(issued, 0);
+  const readGuide = async () => {
+    await page.evaluate(() => { window.copied = ''; });
+    await copy.click();
+    await page.waitForFunction(() => !!window.copied);
+    return page.evaluate(() => window.copied);
+  };
+  // 签发已完成但响应尚未到达，此时切换页面不能写剪贴板，返回也不能再签一把。
+  const release = Promise.withResolvers();
+  const sent = page.waitForRequest('**/admin/apps/*/key');
+  await page.route('**/admin/apps/*/key', async route => {
+    const response = await route.fetch();
+    await release.promise;
+    await route.fulfill({ response });
+  }, { times: 1 });
+  await copy.click();
+  await sent;
+  await page.getByText('返回接入管理').click();
+  await page.locator('#apps a').filter({ hasText: '试航笔记' }).click();
+  await copy.waitFor();
+  assert.ok(await page.evaluate(() => !window.copied));
+  const pendingGuide = readGuide();
+  await page.waitForFunction(() => document.querySelector('#copyGuide')?.disabled);
+  release.resolve();
+  const guide = await pendingGuide;
+  assert.ok(guide.includes('试航笔记') && guide.includes('发布并读取全部经历'));
+  const issuedKey = guide.match(/Bearer ([\w-]+)/)[1];
+  assert.equal((await api(issuedKey, '/read')).status, 200);
+  await page.getByLabel('显示名称').fill('青屿笔记');
+  await button('保存更改').click();
+  await page.locator('#profileName').filter({ hasText: '青屿笔记' }).waitFor();
+  const renamed = await readGuide();
+  assert.ok(renamed.includes('青屿笔记') && renamed.includes(issuedKey));
+  assert.equal(issued, 1);
+  await button('暂停接入').click();
+  await button('恢复接入').waitFor();
+  assert.ok(await copy.isDisabled());
+  await button('恢复接入').click();
+  await button('暂停接入').waitFor();
+  page.once('dialog', dialog => dialog.accept());
+  await button('轮换密钥').click();
+  await page.getByText(/密钥已轮换/).waitFor();
+  const next = await readGuide();
+  assert.ok(!next.includes(issuedKey));
+  assert.equal((await api(issuedKey, '/read')).status, 401);
+  assert.equal((await api(next.match(/Bearer ([\w-]+)/)[1], '/read')).status, 200);
+  assert.equal(issued, 1);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await button('退出登录').click();
+  await login.waitFor();
+  assert.equal(await page.locator('#board').count(), 0);
+  await login.click();
+  await readGuide();
+  assert.equal(issued, 2);
 });

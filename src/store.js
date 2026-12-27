@@ -201,7 +201,7 @@ export class Store {
     const preview = view === 'preview' ? 1 : 0;
     const occurred = by === 'occurred' ? 1 : 0;
     const items = this.sql.all`
-      SELECT e.id, a.id AS author_id, a.name AS author, e.title, length(e.content) AS length,
+      SELECT e.id, a.id AS author_id, COALESCE(NULLIF(a.alias, ''), a.name) AS author, e.title, length(e.content) AS length,
         CASE WHEN ${preview} THEN substr(e.content,1,120) ELSE e.content END AS body, e.created_at, e.start_day, e.end_day
       FROM entries e JOIN apps a ON a.id=e.author_id
       WHERE (${id} IS NULL OR e.id=${id}) AND (${before} IS NULL OR e.id < ${before})

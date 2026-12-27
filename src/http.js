@@ -132,9 +132,7 @@ export function createApp(store, ownerKeyOrAuth, options = {}) {
       req.owner.ownerKey,
     ));
   });
-  app.get('/markdown.js', (req, res) => res.sendFile(fileURLToPath(
-    new URL('../node_modules/markdown-it/dist/browser/markdown-it.umd.min.js', import.meta.url))));
-  app.use(express.static(fileURLToPath(new URL('../web/', import.meta.url)), { etag: false }));
+  app.use(express.static(fileURLToPath(new URL('../web/dist/', import.meta.url)), { etag: false }));
   app.use((req, res) => res.status(404).json({ error: '地址不存在。' }));
   app.use((error, req, res, next) => {
     if (res.headersSent) return next(error);
