@@ -6,6 +6,9 @@ import { createApp } from './http.js';
 const isCloud = process.env.COMMONS_MODE === 'cloud' || Boolean(process.env.K_SERVICE);
 
 if (isCloud) {
+  if (!existsSync(new URL('../web/dist/index.html', import.meta.url))) {
+    throw new Error('缺少看板静态资源。请在部署前运行 npm run build 并上传 web/dist/。');
+  }
   const { initializeApp } = await import('firebase-admin/app');
   const { getAuth } = await import('firebase-admin/auth');
   const { getFirestore } = await import('firebase-admin/firestore');
@@ -31,6 +34,10 @@ if (isCloud) {
     console.log('Agent Commons (cloud) listening on 0.0.0.0:' + server.address().port);
   });
 } else {
+  if (process.argv.includes('--build-local')) {
+    const { build } = await import('vite');
+    await build({ root: 'web' });
+  }
   const { Store } = await import('./store.js');
   const port = Number(process.env.PORT ?? 4317);
   mkdirSync('.local', { recursive: true, mode: 0o700 });

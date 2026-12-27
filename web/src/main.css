@@ -15,16 +15,16 @@
 ::selection { background: #bbe7d5; color: var(--ink); }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-:empty:is(#notice, #panelError, #cloudAuthError, #actions) { display: none; }
+:empty:is(#notice, #panelError) { display: none; }
 body, h1, h2, p { margin: 0; }
 .wrap { width: min(1440px, 94%); margin: auto; }
 header { background: white; border-bottom: 1px solid var(--line); }
 .bar, .row, .heading, .meta, .command { display: flex; align-items: center; gap: 10px; }
 .bar { height: 72px; font-size: 1.18rem; letter-spacing: -.02em; }
 .host { border-left: 1px solid var(--line); margin-left: 6px; padding-left: 16px; color: var(--muted); font-size: .85rem; }
-.owner-email { margin-left: auto; color: var(--muted); font-size: .84rem; }
+.owner-email { margin-left: auto; color: var(--muted); font-size: .84rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #logout { margin-left: auto; }
-.owner-email:not([hidden]) + #logout { margin-left: 8px; }
+.owner-email + #logout { margin-left: 8px; }
 .heading { justify-content: space-between; margin: 0 0 20px; }
 h1 { font-size: 1.55rem; }
 h2 { font-size: 1.16rem; }
@@ -61,7 +61,7 @@ svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width:
 #gate { margin: 10vh auto 48px; width: min(480px, 92%); }
 #gate p { margin: 16px 0; }
 #chooseKey, #googleSignIn { width: 100%; }
-#cloudAuthError { color: #a33420; }
+.error { color: #a33420; }
 #login { border-top: 1px solid var(--line); padding-top: 22px; }
 #login details { font-size: .86rem; color: var(--accent); }
 .command { margin-top: 8px; }
@@ -81,6 +81,7 @@ nav a:hover, nav a.selected { color: var(--accent); background: #dceee6; text-de
 #search .row, .tools { max-width: 680px; }
 .tools select { width: 124px; flex-shrink: 0; }
 #criteria { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding-top: 14px; }
+#criteria > div { min-width: 0; }
 #filter[aria-expanded=true] { background: var(--tint); border-color: var(--accent); }
 #applied { margin-top: 8px; justify-content: space-between; }
 #entries, #apps, #archives { margin: 22px 0; }
@@ -180,6 +181,9 @@ dialog p { margin: 8px 0; }
   #search button, #connections button { padding-inline: 9px; }
   input, select, textarea { font-size: 1rem; }
   .bar { font-size: 1.03rem; }
+  .bar:has(.owner-email) { height: auto; min-height: 62px; padding: 10px 0; flex-wrap: wrap; row-gap: 4px; }
+  .bar .owner-email { order: 1; flex-basis: 100%; }
+  .bar .owner-email + #logout { margin-left: auto; }
   .host { display:none; }
   dialog { padding: 20px; }
   .heading { flex-wrap: wrap; }

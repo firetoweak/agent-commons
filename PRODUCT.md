@@ -8,7 +8,7 @@ web
 
 ## Stack
 
-首版使用原生 HTML、CSS 和 JavaScript，与本地服务一起启动。
+看板使用 React 19、TypeScript、Vite 和普通 CSS。Express 在本机和云端提供同一套构建产物。
 
 ## Users
 
