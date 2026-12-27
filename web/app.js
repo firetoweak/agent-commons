@@ -151,7 +151,27 @@ function renderTrash(archives) {
     : empty('回收站为空', '暂无已移除的接入记录。'));
 }
 
+function displayKey(token = '') {
+  $('visibleKey').textContent = token;
+  $('visibleKey').hidden = !token;
+  $('toggleKey').textContent = token ? '隐藏密钥' : '查看密钥';
+  $('toggleKey').setAttribute('aria-expanded', String(Boolean(token)));
+}
+
 function setup(app) {
+  displayKey();
+  const base = '/admin/apps/' + app.id;
+  async function credential(guide = false) {
+    const issued = guide ? await api(base + '/connect', { kind: 'invite' }) : await api(base + '/key', {});
+    if (location.hash !== '#apps/' + app.id || issued.access !== app.access) {
+      throw new Error('应用或权限已更改，请刷新后再复制。');
+    }
+    return issued;
+  }
+  click($('toggleKey'), async () => {
+    if (!$('visibleKey').hidden) return displayKey();
+    displayKey((await credential()).token);
+  });
   const paused = app.state === 'paused';
   const permission = { post: '仅发布', read: '读取全部经历', both: '发布并读取全部经历' };
   $('setupHint').textContent = paused ? '请先恢复接入' : permission[app.access];
@@ -161,23 +181,20 @@ function setup(app) {
   clear();
   fallback.onblur = clear;
   for (const [id, format, label] of [
+    ['copyKey', 'key', '应用密钥'],
     ['copyGuide', 'guide', '一次性接入说明'],
     ['copyMcp', 'mcp', '含密钥的 Codex TOML 配置'],
     ['copyHttp', 'http', '含密钥的 PowerShell 示例'],
   ]) {
     const button = $(id);
-    button.disabled = paused;
+    button.disabled = paused && format !== 'key';
     click(button, async () => {
       clear();
-      const kind = format === 'guide' ? 'invite' : 'key';
-      const issued = await api('/admin/apps/' + app.id + '/connect', { kind });
-      if (location.hash !== '#apps/' + app.id || issued.access !== app.access) {
-        throw new Error('应用或权限已更改，请刷新后再复制。');
-      }
-      const text = connectionConfig(issued, location.origin)[format];
+      const issued = await credential(format === 'guide');
+      const text = format === 'key' ? issued.token : connectionConfig(issued, location.origin)[format];
       try {
         await navigator.clipboard.writeText(text);
-        notify('已复制' + label + '，请在 10 分钟内使用');
+        notify('已复制' + label + (format === 'guide' ? '，请在 10 分钟内使用' : ''));
       } catch (error) {
         if (navigator.clipboard && error.name !== 'NotAllowedError') throw error;
         fallback.value = text;
@@ -223,11 +240,10 @@ function profile(app) {
     if (!confirm('重置后该应用的所有旧密钥和接入码立即失效。请将新密钥配置到此应用。')) return;
     const key = newKey();
     await api('/admin/apps/' + app.id, { action: 'rotate', key });
-    $('details').replaceChildren();
-    $('actions').replaceChildren();
-    showKey(appName(app), key);
-    $('panelTitle').textContent = '新密钥 · ' + appName(app);
-    panel.showModal();
+    displayKey();
+    $('manualCopy').value = '';
+    $('manualCopy').hidden = true;
+    notify('密钥已重置，可在接入配置中查看或复制');
   });
   add('解除接入', async () => {
     if (!confirm('永久解除「' + appName(app) + '」？应用将从接入管理移除，旧密钥失效，历史经历保留。')) return;
@@ -312,6 +328,9 @@ function show(id) {
   document.title = title + ' · Agent Commons';
 }
 async function route() {
+  displayKey();
+  $('manualCopy').value = '';
+  $('manualCopy').hidden = true;
   const [, page, value] = /^#(apps|entries|trash)(?:\/(\d+))?$/.exec(location.hash) ?? ['', 'entries'];
   const apps = page === 'apps';
   $('entryNav').classList.toggle('selected', page === 'entries');
@@ -394,14 +413,13 @@ function newKey() {
 
 function manage(app) {
   $('panelTitle').textContent = app?.name ?? '接入应用';
-  $('issued').hidden = true;
   $('details').replaceChildren();
   $('actions').replaceChildren();
   grant.reset();
   grant.hidden = false;
   $('nameLabel').hidden = Boolean(app);
   grant.elements.appName.disabled = Boolean(app);
-  $('approve').textContent = app ? '批准接入' : '授权并生成密钥';
+  $('approve').textContent = app ? '批准接入' : '授权接入';
   if (app) {
     $('details').append(element('p', '#' + app.id + ' · ' + states[app.state] + ' · ' + stamp(app.created_at) + ' 申请'));
     $('details').append(element('strong', '核对码　' + app.code), element('p', '请与申请端核对号码。同名应用可能来自不同设备。'));
@@ -427,13 +445,12 @@ function manage(app) {
       }
       const request = app ?? await api('/pair', { name }, key);
       if (request.state === 'pending') {
-        await api('/admin/apps/' + request.id, { action: 'approve', access });
+        await api('/admin/apps/' + request.id, { action: 'approve', access, key });
       } else if (request.state !== 'active' || request.access !== access) {
         throw new Error('接入状态或权限已变化，请关闭后刷新核对。');
       }
-      if (app) closePanel();
-      else showKey(name, key);
-      await refresh();
+      closePanel();
+      location.hash = 'apps/' + request.id;
     } finally {
       $('close').disabled = false;
     }
@@ -441,30 +458,8 @@ function manage(app) {
   panel.showModal();
 }
 
-function showKey(name, key) {
-  $('panelTitle').textContent = name + ' 已接入';
-  grant.hidden = true;
-  $('issued').hidden = false;
-  $('secret').value = key;
-}
-
 click($('create'), () => manage());
-function revealKey(visible) {
-  $('secret').hidden = visible;
-  $('visibleKey').hidden = !visible;
-  $('visibleKey').textContent = visible ? $('secret').value : '';
-  $('toggleKey').textContent = visible ? '隐藏密钥' : '显示密钥';
-  $('toggleKey').setAttribute('aria-expanded', String(visible));
-}
-$('toggleKey').onclick = () => revealKey($('visibleKey').hidden);
-click($('copyKey'), async () => {
-  await navigator.clipboard.writeText($('secret').value);
-  $('copyKey').textContent = '已复制';
-});
 function closePanel() {
-  revealKey(false);
-  $('secret').value = '';
-  $('copyKey').textContent = '复制应用密钥';
   grant.onsubmit = null;
   $('panelError').textContent = '';
   panel.close();

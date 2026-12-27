@@ -71,10 +71,13 @@ export function createApp(store, ownerKey) {
   app.get('/admin/sources', (req, res) => res.json(store.sources()));
   app.get('/admin/trash', (req, res) => res.json(store.trash()));
   app.post('/admin/apps/:id', (req, res) => {
-    store.decide(z.coerce.number().int().positive().parse(req.params.id), decision.parse(req.body));
+    store.decide(z.coerce.number().int().positive().parse(req.params.id), decision.parse(req.body), ownerKey);
     res.sendStatus(204);
   });
   app.get('/admin/entries', (req, res) => res.json(store.read(filters(req))));
+  app.post('/admin/apps/:id/key', (req, res) => {
+    res.json(store.dashboardKey(z.coerce.number().int().positive().parse(req.params.id), ownerKey));
+  });
   app.post('/admin/apps/:id/connect', (req, res) => {
     const { kind } = z.strictObject({ kind: z.enum(['invite', 'key']) }).parse(req.body);
     res.json(store.issue(z.coerce.number().int().positive().parse(req.params.id), kind));

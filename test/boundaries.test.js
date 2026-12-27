@@ -24,10 +24,16 @@ test('同名应用互不继承权限，暂停、恢复和解除均由所有者�
   assert.equal((await api(owner, path, approval)).status, 204);
   assert.equal((await api(second, '/read')).status, 403);
   assert.equal((await api(first, '/post', { content: '未授权写入' })).status, 403);
+  const view = () => api(owner, path + '/key', {});
+  assert.equal((await api(first, path + '/key', {})).status, 401);
+  const extra = (await view()).data.token;
+  assert.ok(extra && extra !== first && (await view()).data.token === extra);
+  assert.equal((await api(extra, '/read')).status, 200);
   const reader = await connect(first);
   assert.deepEqual((await reader.listTools()).tools.map(tool => tool.name), ['read']);
   assert.ok((await reader.callTool({ name: 'post', arguments: { content: '不可写' } })).isError);
   await api(owner, path, { action: 'pause' });
+  assert.equal((await api(extra, '/read')).status, 403);
   await assert.rejects(reader.listTools(), { code: 403 });
   assert.equal((await api(owner, path, { action: 'resume' })).status, 204);
   assert.deepEqual((await reader.callTool({ name: 'read', arguments: {} })).structuredContent.items, []);
@@ -35,6 +41,8 @@ test('同名应用互不继承权限，暂停、恢复和解除均由所有者�
   assert.equal((await api(owner, path, { action: 'resume' })).status, 409);
   assert.equal((await api(owner, path, approval)).status, 409);
   assert.equal((await api(first, '/read')).status, 403);
+  assert.equal((await view()).status, 409);
+  assert.equal((await api(extra, '/read')).status, 401);
 });
 
 test('并发重试只写一次，同键不同内容明确冲突，另一应用可用相同的键', async t => {
@@ -126,11 +134,13 @@ test('重启后配对、幂等键、撤销和来源保留', async t => {
   await t.test('首次写入', async step => {
     const { api, owner } = await boot(step);
     id = (await api(key, '/pair', details)).data.id;
-    await api(owner, '/admin/apps/' + id, { action: 'approve', access: 'post' });
+    await api(owner, '/admin/apps/' + id, { action: 'approve', access: 'post', key });
     assert.equal((await api(key, '/post', draft)).status, 201);
   });
   await t.test('沿用凭据并解除', async step => {
     const { api, owner } = await boot(step);
+    assert.ok(!(await readFile(join(directory, '.local', 'commons.db'))).includes(key));
+    assert.ok((await api(owner, '/admin/apps/' + id + '/key', {})).data.token === key);
     assert.equal((await api(key, '/pair', details)).data.id, id);
     assert.equal((await api(key, '/post', draft)).data.replayed, true);
     await api(owner, '/admin/apps/' + id, { action: 'revoke' });

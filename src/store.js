@@ -1,9 +1,31 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { Problem } from './contracts.js';
 
 const digest = token => createHash('sha256').update(token).digest('hex');
 const now = () => new Date().toISOString();
+
+const wrappingKey = owner => createHash('sha256').update('commons:dashboard-key:' + owner).digest();
+
+function seal(owner, id, key) {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', wrappingKey(owner), iv);
+  cipher.setAAD(Buffer.from(String(id)));
+  const data = Buffer.concat([cipher.update(key), cipher.final()]);
+  return Buffer.concat([iv, cipher.getAuthTag(), data]).toString('base64');
+}
+
+function unseal(owner, id, value) {
+  const data = Buffer.from(value, 'base64');
+  const cipher = createDecipheriv('aes-256-gcm', wrappingKey(owner), data.subarray(0, 12));
+  cipher.setAAD(Buffer.from(String(id)));
+  cipher.setAuthTag(data.subarray(12, 28));
+  try {
+    return cipher.update(data.subarray(28), undefined, 'utf8') + cipher.final('utf8');
+  } catch {
+    throw new Problem(409, '无法解密，请检查本机 owner.key 是否已更换。');
+  }
+}
 
 export class Store {
   constructor(path) {
@@ -43,7 +65,7 @@ export class Store {
       END;
     `);
     // 在首版数据库上原地增加可选字段，保留旧记录和应用凭据。
-    for (const [table, field] of [['entries', 'title'], ['apps', 'alias'], ['apps', 'note'], ['apps', 'revoked_at']]) {
+    for (const [table, field] of [['entries', 'title'], ['apps', 'alias'], ['apps', 'note'], ['apps', 'revoked_at'], ['apps', 'sealed_key']]) {
       if (!this.db.prepare('PRAGMA table_info(' + table + ')').all().some(c => c.name === field)) {
         this.db.exec('ALTER TABLE ' + table + ' ADD COLUMN ' + field + ' TEXT');
       }
@@ -84,12 +106,12 @@ export class Store {
       FROM apps WHERE state='revoked' ORDER BY revoked_at DESC, id DESC`;
   }
 
-  decide(id, { action, access, alias, note, key }) {
+  decide(id, { action, access, alias, note, key }, owner) {
     if (action === 'edit' || action === 'rotate') {
       const result = action === 'edit'
         ? this.sql.run`UPDATE apps SET access=${access}, alias=${alias}, note=${note}
             WHERE id=${id} AND state IN ('active','paused')`
-        : this.sql.run`UPDATE OR IGNORE apps SET digest=${digest(key)}
+        : this.sql.run`UPDATE OR IGNORE apps SET digest=${digest(key)}, sealed_key=${seal(owner, id, key)}
             WHERE id=${id} AND state IN ('active','paused')`;
       if (!result.changes) throw new Problem(409, '应用状态或密钥冲突，请刷新后再试。');
       return;
@@ -99,9 +121,32 @@ export class Store {
       resume: ['paused', 'active'], revoke: [null, 'revoked'],
     }[action];
     const result = this.sql.run`UPDATE apps SET state=${to}, access=coalesce(${access ?? null}, access),
+      sealed_key=CASE WHEN ${to}='revoked' THEN NULL ELSE coalesce(${key ? seal(owner, id, key) : null}, sealed_key) END,
       revoked_at=${to === 'revoked' ? now() : null}
-      WHERE id=${id} AND state != 'revoked' AND (${from} IS NULL OR state=${from})`;
+      WHERE id=${id} AND state != 'revoked' AND (${from} IS NULL OR state=${from})
+        AND digest=coalesce(${key ? digest(key) : null}, digest)`;
     if (!result.changes) throw new Problem(409, '申请不存在或状态已改变，请刷新后核对。');
+  }
+
+  dashboardKey(id, owner) {
+    const app = this.sql.get`SELECT sealed_key, access FROM apps WHERE id=${id} AND state IN ('active','paused')`;
+    if (!app) throw new Problem(409, '应用未授权或已解除。');
+    if (app.sealed_key) return { id, access: app.access, token: unseal(owner, id, app.sealed_key) };
+
+    // 旧数据和客户端自行配对的凭据只有摘要，另发一把长期密钥，保留原连接。
+    const token = 'acx_' + randomBytes(32).toString('base64url');
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const result = this.sql.run`UPDATE apps SET sealed_key=${seal(owner, id, token)}
+        WHERE id=${id} AND sealed_key IS NULL AND state IN ('active','paused')`;
+      if (!result.changes) throw new Problem(409, '应用已变化，请刷新重试。');
+      this.sql.run`INSERT INTO connections VALUES (${digest(token)}, ${id}, NULL)`;
+      this.db.exec('COMMIT');
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
+    return { id, access: app.access, token };
   }
 
   issue(id, kind) {

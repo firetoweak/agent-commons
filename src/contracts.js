@@ -13,7 +13,7 @@ export const application = z.strictObject({
 
 const access = z.enum(['post', 'read', 'both']);
 export const decision = z.discriminatedUnion('action', [
-  z.strictObject({ action: z.literal('approve'), access }),
+  z.strictObject({ action: z.literal('approve'), access, key: z.string().regex(/^ac_[\w-]{43}$/).optional() }),
   z.strictObject({ action: z.literal('edit'), access, alias: z.string().trim().max(60), note: z.string().trim().max(500) }),
   z.strictObject({ action: z.literal('rotate'), key: z.string().regex(/^ac_[\w-]{43}$/) }),
   z.strictObject({ action: z.enum(['pause', 'resume', 'revoke']) }),
