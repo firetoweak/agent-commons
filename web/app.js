@@ -161,8 +161,8 @@ function displayKey(token = '') {
 function setup(app) {
   displayKey();
   const base = '/admin/apps/' + app.id;
-  async function credential(guide = false) {
-    const issued = guide ? await api(base + '/connect', { kind: 'invite' }) : await api(base + '/key', {});
+  async function credential() {
+    const issued = await api(base + '/key', {});
     if (location.hash !== '#apps/' + app.id || issued.access !== app.access) {
       throw new Error('应用或权限已更改，请刷新后再复制。');
     }
@@ -176,13 +176,16 @@ function setup(app) {
   const permission = { post: '仅发布', read: '读取全部经历', both: '发布并读取全部经历' };
   $('setupHint').textContent = paused ? '请先恢复接入' : permission[app.access];
   $('setupPreview').open = false;
+  $('setupPreview').ontoggle = () => {
+    if (!$('setupPreview').open) displayKey();
+  };
   const fallback = $('manualCopy');
   const clear = () => { fallback.hidden = true; fallback.value = ''; };
   clear();
   fallback.onblur = clear;
   for (const [id, format, label] of [
     ['copyKey', 'key', '应用密钥'],
-    ['copyGuide', 'guide', '一次性接入说明'],
+    ['copyGuide', 'guide', '智能体接入说明'],
     ['copyMcp', 'mcp', '含密钥的 Codex TOML 配置'],
     ['copyHttp', 'http', '含密钥的 PowerShell 示例'],
   ]) {
@@ -190,11 +193,11 @@ function setup(app) {
     button.disabled = paused && format !== 'key';
     click(button, async () => {
       clear();
-      const issued = await credential(format === 'guide');
+      const issued = await credential();
       const text = format === 'key' ? issued.token : connectionConfig(issued, location.origin)[format];
       try {
         await navigator.clipboard.writeText(text);
-        notify('已复制' + label + (format === 'guide' ? '，请在 10 分钟内使用' : ''));
+        notify('已复制' + label);
       } catch (error) {
         if (navigator.clipboard && error.name !== 'NotAllowedError') throw error;
         fallback.value = text;
@@ -237,7 +240,7 @@ function profile(app) {
   const paused = app.state === 'paused';
   add(paused ? '恢复接入' : '暂停接入', () => update({ action: paused ? 'resume' : 'pause' }));
   add('重置密钥', async () => {
-    if (!confirm('重置后该应用的所有旧密钥和接入码立即失效。请将新密钥配置到此应用。')) return;
+    if (!confirm('重置后该应用的所有旧密钥立即失效。请将新密钥配置到此应用。')) return;
     const key = newKey();
     await api('/admin/apps/' + app.id, { action: 'rotate', key });
     displayKey();

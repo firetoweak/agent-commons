@@ -149,25 +149,6 @@ export class Store {
     return { id, access: app.access, token };
   }
 
-  issue(id, kind) {
-    const app = this.sql.get`SELECT id, access, state FROM apps WHERE id=${id}`;
-    if (app?.state !== 'active') throw new Problem(409, '应用未启用，请刷新接入管理。');
-    const token = (kind === 'invite' ? 'join_' : 'acx_') + randomBytes(32).toString('base64url');
-    const expires = Date.now() + 600_000;
-    this.sql.run`DELETE FROM connections WHERE expires <= ${Date.now()}`;
-    this.sql.run`INSERT INTO connections VALUES (${digest(token)}, ${id}, ${expires})`;
-    return { ...app, token };
-  }
-
-  exchange(invite) {
-    const token = 'acx_' + randomBytes(32).toString('base64url');
-    // 一条更新同时消费接入码并登记替代凭据，并发兑换只有一个成功。
-    const row = this.sql.get`UPDATE connections SET digest=${digest(token)}, expires=NULL
-      WHERE digest=${digest(invite)} AND expires > ${Date.now()} RETURNING app_id`;
-    if (!row) throw new Problem(403, '接入码无效、已使用或已过期，请重新复制。');
-    return { app_id: row.app_id, token };
-  }
-
   authorize(token, operation) {
     const hash = digest(token);
     const app = token.startsWith('acx_')

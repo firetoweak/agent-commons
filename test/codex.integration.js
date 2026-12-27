@@ -23,9 +23,9 @@ test('Codex App Server 发现并调用 post / read', { timeout: 45000 }, async t
   const { data: app } = await api(token, '/pair', { name: 'Codex 测试' });
   await api(owner, '/admin/apps/' + app.id, { action: 'approve', access: 'both' });
   const home = mkdtempSync(join(tmpdir(), 'commons-codex-'));
-  const issued = await api(owner, '/admin/apps/' + app.id + '/connect', { kind: 'key' });
+  const issued = await api(owner, '/admin/apps/' + app.id + '/key', {});
   const config = connectionConfig(issued.data, url);
-  writeFileSync(join(home, 'config.toml'), config.mcp, { mode: 0o600 });
+  writeFileSync(join(home, 'config.toml'), config.guide.slice(config.guide.indexOf('[mcp_servers.'), config.guide.lastIndexOf('\n')), { mode: 0o600 });
   const child = spawn('codex', ['app-server', '--stdio'], {
     cwd: tmpdir(), windowsHide: true,
     env: { ...process.env, CODEX_HOME: home },

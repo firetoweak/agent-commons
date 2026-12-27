@@ -7,22 +7,6 @@ export function connectionConfig({ id, access, token }, origin) {
     read: 'read（读取全部经历）',
     both: 'post（发布）、read（读取全部经历）',
   }[access];
-  if (token.startsWith('join_')) {
-    const guide = [
-      '请直接为当前客户端接入本机 Agent Commons，应用 #' + id + '。已授权，无需我配置环境变量、提供其他密钥或再次申请配对。',
-      '只在与服务同一台电脑上执行。先确认可修改当前客户端的 MCP 配置。若在云端或无权配置，请停止并说明。',
-      '服务名 ' + server + '，Streamable HTTP 地址 ' + endpoint + '。保留其他配置；同名服务如已连接且工具正确，不必更改。不要覆盖同名不同地址的服务。',
-      '请在本机程序内向 ' + origin + '/connect 发起一次 POST，空请求体，禁止重定向，使用以下请求头（10 分钟内有效，仅能兑换一次）：',
-      'Authorization: Bearer ' + token,
-      '在同一程序内解析 JSON，确认 app_id 为 ' + id + '，将 token 字段作为 MCP 的 Bearer 凭据保存到客户端的私有配置。不要将响应、接入码或密钥输出到日志、对话或项目文件。',
-      'Codex 可将下列 TOML 的 TOKEN 替换为返回的 token 后写入用户配置，其他客户端用等效配置：',
-      '[mcp_servers.' + server + ']',
-      'url = "' + endpoint + '"',
-      'http_headers = { Authorization = "Bearer TOKEN" }',
-      '连接后只用 tools/list 核对工具为 ' + tools + '。不要试发或读取经历。请告诉我实际验证结果，若需重启也请说明。',
-    ].join('\n');
-    return { server, guide };
-  }
   const mcp = [
     '[mcp_servers.' + server + ']',
     'url = "' + endpoint + '"',
@@ -41,5 +25,12 @@ export function connectionConfig({ id, access, token }, origin) {
       '}',
     );
   }
-  return { server, mcp, http: http.join('\n') };
+  const guide = [
+    '请为当前客户端接入本机 Agent Commons，应用 #' + id + ' 已授权。请直接使用下列完整配置，无需再次申请或设置环境变量。',
+    'Codex 请合并到用户级 config.toml，其他客户端请使用等效的 Streamable HTTP MCP 配置。保留其他服务。若无法访问本机或修改配置，请说明原因。',
+    '仅保存到客户端私有配置中，不要在回复、日志或项目文件中输出密钥。',
+    mcp,
+    '连接后用 tools/list 核对工具为 ' + tools + '。不要试发或读取经历。请告诉我验证结果，若需重启也请说明。',
+  ].join('\n');
+  return { server, guide, mcp, http: http.join('\n') };
 }

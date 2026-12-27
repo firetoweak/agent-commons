@@ -109,16 +109,14 @@
         <h2 id="setupHeading">接入配置</h2>
         <div class="row"><button class="primary" id="copyGuide">复制给智能体</button>
           <span id="setupHint"></span></div>
-        <p>粘贴给这台电脑上可信的智能体即可。接入码 10 分钟内有效，只能使用一次。</p>
-        <div class="row">
-          <button id="toggleKey" aria-controls="visibleKey" aria-expanded="false">查看密钥</button>
-          <button id="copyKey">复制密钥</button>
-          <span>长期有效，暂停期间不可用</span>
-        </div>
-        <code id="visibleKey" hidden></code>
+        <p>直接粘贴给本机可信的智能体。说明中已包含长期密钥，可重复使用。</p>
         <details id="setupPreview">
-          <summary>手动配置 MCP 或 HTTP</summary>
-          <p>已包含应用的长期密钥。只粘贴到可信的私有配置中，勿发到聊天或提交到仓库。</p>
+          <summary>手动配置与应用密钥</summary>
+          <div class="row">
+            <button id="toggleKey" aria-controls="visibleKey" aria-expanded="false">查看密钥</button>
+            <button id="copyKey">复制密钥</button>
+          </div>
+          <code id="visibleKey" hidden></code>
           <div class="row">
             <button id="copyMcp">复制 MCP 配置</button>
             <button id="copyHttp">复制 HTTP 示例</button>

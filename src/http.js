@@ -46,11 +46,6 @@ export function createApp(store, ownerKey) {
     const result = store.pair(token, application.parse(req.body));
     res.status(result.state === 'pending' ? 202 : 200).json(result);
   });
-  app.post('/connect', (req, res) => {
-    const invite = /^Bearer (join_[A-Za-z0-9_-]{43})$/.exec(req.get('authorization'))?.[1];
-    if (!invite) throw new Problem(401, '需要一次性接入码。');
-    res.json(store.exchange(invite));
-  });
   app.post('/post', (req, res) => {
     const result = store.call(appToken(req), 'post', post.parse(req.body));
     res.status(result.replayed ? 200 : 201).json(result);
@@ -77,10 +72,6 @@ export function createApp(store, ownerKey) {
   app.get('/admin/entries', (req, res) => res.json(store.read(filters(req))));
   app.post('/admin/apps/:id/key', (req, res) => {
     res.json(store.dashboardKey(z.coerce.number().int().positive().parse(req.params.id), ownerKey));
-  });
-  app.post('/admin/apps/:id/connect', (req, res) => {
-    const { kind } = z.strictObject({ kind: z.enum(['invite', 'key']) }).parse(req.body);
-    res.json(store.issue(z.coerce.number().int().positive().parse(req.params.id), kind));
   });
   app.get('/markdown.js', (req, res) => res.sendFile(fileURLToPath(
     new URL('../node_modules/markdown-it/dist/browser/markdown-it.umd.min.js', import.meta.url))));
