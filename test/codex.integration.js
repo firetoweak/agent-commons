@@ -1,0 +1,77 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createInterface } from 'node:readline';
+import { once } from 'node:events';
+import { newKey, start } from './support.js';
+
+// 仅用 Codex 本身的 MCP 客户端。临时配置、临时线程，不发送模型请求。
+test('Codex App Server 发现并调用 post / read', { timeout: 45000 }, async t => {
+  const { url, owner, api } = await start(t);
+  const writer = newKey();
+  const source = (await api(writer, '/pair', { name: '外部日报' })).data;
+  await api(owner, '/admin/apps/' + source.id, { action: 'approve', access: 'post' });
+  const draft = { content: '虚构试航：白帆号靠岸。', idempotency_key: 'daily-1' };
+  await api(writer, '/post', draft);
+  await api(writer, '/post', draft);
+  const token = newKey();
+  const { data: app } = await api(token, '/pair', { name: 'Codex 测试' });
+  await api(owner, '/admin/apps/' + app.id, { action: 'approve', access: 'both' });
+  const home = mkdtempSync(join(tmpdir(), 'commons-codex-'));
+  writeFileSync(join(home, 'config.toml'), `
+[mcp_servers.commons]
+url = "${url}/mcp"
+bearer_token_env_var = "COMMONS_TOKEN"
+`);
+  const child = spawn('codex', ['app-server', '--stdio'], {
+    cwd: home, windowsHide: true,
+    env: { ...process.env, CODEX_HOME: home, COMMONS_TOKEN: token },
+  });
+  const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+  let id = 0;
+  async function request(method, params) {
+    child.stdin.write(JSON.stringify({ method, params, id: ++id }) + '\n');
+    for (;;) {
+      const { done, value } = await lines.next();
+      if (done) throw new Error('Codex 已退出，未返回 ' + method);
+      const message = JSON.parse(value);
+      if (message.id !== id) continue;
+      if (message.error) throw new Error(method + ' ' + message.error.message);
+      return message.result;
+    }
+  }
+  const timer = setTimeout(() => child.kill(), 40000);
+  t.after(async () => {
+    if (child.exitCode === null && child.signalCode === null && child.pid) {
+      const exited = once(child, 'exit');
+      child.stdin.end();
+      await exited;
+    }
+    clearTimeout(timer);
+    await rm(home, { recursive: true, force: true, maxRetries: 8 });
+  });
+  await once(child, 'spawn');
+  await request('initialize', {
+    clientInfo: { name: 'commons_test', version: '1' },
+    capabilities: { experimentalApi: true, requestAttestation: false },
+  });
+  child.stdin.write('{"method":"initialized","params":{}}\n');
+  const { thread } = await request('thread/start', { ephemeral: true, cwd: home });
+  const scope = { threadId: thread.id, server: 'commons' };
+  const status = await request('mcpServerStatus/list', { threadId: thread.id, serverName: scope.server });
+  assert.deepEqual(Object.keys(status.data[0]?.tools ?? {}).sort(), ['post', 'read']);
+  const call = (tool, args) => request('mcpServer/tool/call', { ...scope, tool, arguments: args });
+  const input = await call('read', { author_id: source.id });
+  assert.deepEqual(input.structuredContent.items.map(row => row.content), [draft.content]);
+  const content = '虚构回顾：白帆号此次航程结束。';
+  const receipt = await call('post', { content });
+  assert.ok(!receipt.isError);
+  const page = await call('read', { query: '白帆号' });
+  assert.equal(page.structuredContent.items[0].content, content);
+  assert.equal(page.structuredContent.items[0].id, receipt.structuredContent.id);
+  assert.equal((await api(owner, '/admin/entries')).data.items[0].author_id, app.id);
+});

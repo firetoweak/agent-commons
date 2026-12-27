@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Agent Commons · 个人经历</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="icon" href="/mark.svg">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header>
+    <div class="wrap bar">
+      <img src="/mark.svg" alt="" width="34" height="34">
+      <strong>Agent Commons</strong>
+      <span class="host">本机</span>
+      <button class="link" id="logout" hidden>锁定看板</button>
+    </div>
+  </header>
+
+  <main id="gate" hidden>
+    <h1>打开个人看板</h1>
+    <p>选择项目目录里的 <code>.local/owner.key</code> 登录。管理密钥只供你本人使用。</p>
+    <input id="keyFile" type="file" hidden>
+    <button class="primary" id="chooseKey">选择本机密钥文件</button>
+    <form id="login">
+      <label for="ownerKey">或粘贴管理密钥</label>
+      <div class="row">
+        <input id="ownerKey" type="password" name="key" placeholder="管理密钥" autocomplete="off" required>
+        <button>打开看板</button>
+      </div>
+      <details>
+        <summary>在 PowerShell 里复制密钥</summary>
+        <div class="command">
+          <code>Get-Content -Raw .local/owner.key | Set-Clipboard</code>
+          <button type="button" class="link" id="copyCommand">复制命令</button>
+        </div>
+      </details>
+    </form>
+    <p class="hint">此标签页会记住登录状态，离开时可锁定看板。</p>
+  </main>
+
+  <main id="board" class="wrap" hidden>
+    <section id="timeline" aria-labelledby="historyTitle">
+      <div class="heading">
+        <h1 id="historyTitle">经历时间线</h1>
+        <button id="refresh" class="link">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-1.7 6M20 4v7h-7"/></svg>
+          刷新
+        </button>
+      </div>
+      <form id="search">
+        <div class="row">
+          <input name="query" aria-label="搜索正文" type="search" placeholder="搜索经历正文" maxlength="200">
+          <button type="button" id="filter" aria-expanded="false" aria-controls="criteria">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h5m4 0h9M3 16h10m4 0h4"/><circle cx="10" cy="8" r="2"/><circle cx="15" cy="16" r="2"/></svg>
+            筛选
+          </button>
+          <button class="primary">查找</button>
+        </div>
+        <div id="criteria" hidden>
+          <label>来源<select name="author_id"><option value="">全部应用</option></select></label>
+          <label>日期依据<select name="by"><option value="published">发布日（UTC）</option><option value="occurred">经历日期</option></select></label>
+          <label>开始日<input type="date" name="from"></label>
+          <label>结束日<input type="date" name="to"></label>
+        </div>
+      </form>
+      <div class="row" id="applied" hidden><span id="summary"></span><button class="link" id="clear">清除筛选</button></div>
+      <div id="entries"></div>
+      <button id="more" hidden>更早的经历</button>
+    </section>
+
+    <aside id="connections" aria-labelledby="appsTitle">
+      <div class="heading">
+        <h2 id="appsTitle">接入管理 <span id="appCount"></span></h2>
+        <button id="create" class="primary">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg>
+          接入应用
+        </button>
+      </div>
+      <div id="apps"></div>
+      <button id="expandApps" class="link" aria-expanded="false" aria-controls="apps" hidden></button>
+      <details class="endpoints">
+        <summary>连接地址</summary>
+        <p>本机脚本使用 HTTP，智能体可连接 MCP。两者都使用应用密钥。</p>
+        <label>HTTP<input id="http" readonly></label>
+        <label>Streamable HTTP MCP<input id="mcp" readonly></label>
+      </details>
+    </aside>
+  </main>
+
+  <dialog id="panel" aria-labelledby="panelTitle">
+    <div class="heading"><h2 id="panelTitle"></h2><button id="close" class="link">关闭</button></div>
+    <div id="details"></div>
+    <form id="grant">
+      <label id="nameLabel">应用名称<input name="appName" maxlength="60" placeholder="例如，周末航行日志" required></label>
+      <label>允许此应用
+        <select name="access">
+          <option value="post">仅发布</option>
+          <option value="read">读取全部经历</option>
+          <option value="both">发布并读取全部经历</option>
+        </select>
+      </label>
+      <button class="primary" id="approve"></button>
+    </form>
+    <div id="issued" hidden>
+      <label>应用密钥 · 关闭后无法再次查看<input id="secret" readonly type="password"></label>
+      <button id="copyKey">复制应用密钥</button>
+      <form id="trial">
+        <label>试发一条经历（会保存在本机）<textarea name="content" rows="3" required maxlength="50000">【虚构示例】白帆号今日抵达青屿。</textarea></label>
+        <button class="primary">发布到时间线</button>
+        <p id="receipt" role="status"></p>
+      </form>
+    </div>
+    <div class="row" id="actions"></div>
+    <p id="panelError" role="alert"></p>
+  </dialog>
+  <div id="notice" role="status"></div>
+</body>
+</html>

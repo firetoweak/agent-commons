@@ -2,6 +2,8 @@
 .env.*
 !.env.example
 .tools/
+node_modules/
+.impeccable/
 .local/
 secrets/
 credentials*.json
