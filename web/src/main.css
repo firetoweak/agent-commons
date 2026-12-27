@@ -94,6 +94,7 @@ nav a:hover, nav a.selected { color: var(--accent); background: #dceee6; text-de
 #more { width: 100%; }
 #setup { display: grid; gap: 10px; margin: 0 0 24px; }
 #setup .row { flex-wrap: wrap; margin: 4px 0; }
+#setup > .row button { min-width: 8rem; }
 #setup summary { color: var(--accent); font-size: .9rem; }
 #setupHint { color: var(--muted); font-size: .86rem; overflow-wrap: anywhere; }
 #aliasHint { grid-column: 1/-1; color: var(--muted); }
