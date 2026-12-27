@@ -1,0 +1,14 @@
+.env
+.env.*
+!.env.example
+.tools/
+.local/
+secrets/
+credentials*.json
+token*.json
+*.pem
+*.key
+*.jsonl
+*.zip
+.DS_Store
+Thumbs.db
