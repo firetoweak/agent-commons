@@ -403,11 +403,20 @@ function showKey(name, key, access) {
 }
 
 click($('create'), () => manage());
+function revealKey(visible) {
+  $('secret').hidden = visible;
+  $('visibleKey').hidden = !visible;
+  $('visibleKey').textContent = visible ? $('secret').value : '';
+  $('toggleKey').textContent = visible ? '隐藏密钥' : '显示密钥';
+  $('toggleKey').setAttribute('aria-expanded', String(visible));
+}
+$('toggleKey').onclick = () => revealKey($('visibleKey').hidden);
 click($('copyKey'), async () => {
   await navigator.clipboard.writeText($('secret').value);
   $('copyKey').textContent = '已复制';
 });
 function closePanel() {
+  revealKey(false);
   $('secret').value = '';
   $('copyKey').textContent = '复制应用密钥';
   $('trial').onsubmit = null;
