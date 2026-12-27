@@ -9,6 +9,22 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { makeApi, newKey, start } from './support.js';
 
+test('MCP 标题规则不依赖 Unicode 属性转义，保留 C0、DEL、C1 限制', async t => {
+  const { api, owner, connect } = await start(t);
+  const key = newKey();
+  const { id } = (await api(key, '/pair', { name: '边界检查' })).data;
+  await api(owner, '/admin/apps/' + id, { action: 'approve', access: 'post' });
+  const client = await connect(key);
+  const [tool] = (await client.listTools()).tools;
+  const { pattern } = tool.inputSchema.properties.title;
+  assert.doesNotMatch(pattern, /\\[pP]\{/);
+  const title = new RegExp(pattern, 'u');
+  assert.ok(title.test('阅读笔记 📚'));
+  for (const value of [0, 31, 127, 128, 133, 159]) {
+    assert.equal(title.test('甲' + String.fromCharCode(value) + '乙'), false);
+  }
+});
+
 test('同名应用互不继承权限，暂停、恢复和解除均由所有者控制', async t => {
   const { api, owner, connect } = await start(t);
   const first = newKey();
