@@ -14,31 +14,43 @@
     <div class="wrap bar">
       <img src="/mark.svg" alt="" width="34" height="34">
       <strong>Agent Commons</strong>
-      <span class="host">本机</span>
+      <span class="host" id="hostBadge">本机</span>
+      <span class="owner-email" id="ownerBadge" hidden></span>
       <button class="link" id="logout" hidden>锁定看板</button>
     </div>
   </header>
 
   <main id="gate" hidden>
     <h1>打开个人看板</h1>
-    <p>选择项目目录里的 <code>.local/owner.key</code> 登录。管理密钥只供你本人使用。</p>
-    <input id="keyFile" type="file" hidden>
-    <button class="primary" id="chooseKey">选择本机密钥文件</button>
-    <form id="login">
-      <label for="ownerKey">或粘贴管理密钥</label>
-      <div class="row">
-        <input id="ownerKey" type="password" name="key" placeholder="管理密钥" autocomplete="off" required>
-        <button>打开看板</button>
-      </div>
-      <details>
-        <summary>在 PowerShell 里复制密钥</summary>
-        <div class="command">
-          <code>Get-Content -Raw .local/owner.key | Set-Clipboard</code>
-          <button type="button" class="link" id="copyCommand">复制命令</button>
+    <div id="localGate">
+      <p>选择项目目录里的 <code>.local/owner.key</code> 登录。管理密钥只供你本人使用。</p>
+      <input id="keyFile" type="file" hidden>
+      <button class="primary" id="chooseKey">选择本机密钥文件</button>
+      <form id="login">
+        <label for="ownerKey">或粘贴管理密钥</label>
+        <div class="row">
+          <input id="ownerKey" type="password" name="key" placeholder="管理密钥" autocomplete="off" required>
+          <button>打开看板</button>
         </div>
-      </details>
-    </form>
-    <p class="hint">此标签页会记住登录状态，离开时可锁定看板。</p>
+        <details>
+          <summary>在 PowerShell 里复制密钥</summary>
+          <div class="command">
+            <code>Get-Content -Raw .local/owner.key | Set-Clipboard</code>
+            <button type="button" class="link" id="copyCommand">复制命令</button>
+          </div>
+        </details>
+      </form>
+      <p class="hint">此标签页会记住登录状态，离开时可锁定看板。</p>
+    </div>
+    <div id="cloudGate" hidden>
+      <p>使用唯一所有者的 Google 账号登录云端私人看板。其他账号无法访问数据或管理接入。</p>
+      <button class="primary" id="googleSignIn">使用 Google 账号登录</button>
+      <p id="cloudAuthError" role="alert"></p>
+      <p id="externalSignInHint" hidden>
+        <a id="openExternalSignIn" target="_blank" rel="noopener noreferrer">在新浏览器标签页中打开并登录</a>
+      </p>
+      <p class="hint">仅验证已配置的所有者身份，应用凭据采用哈希存储，不会在服务端留存明文。</p>
+    </div>
   </main>
 
   <main id="board" hidden>
@@ -112,7 +124,7 @@
         <h2 id="setupHeading">接入配置</h2>
         <div class="row"><button class="primary" id="copyGuide">复制给智能体</button>
           <span id="setupHint"></span></div>
-        <p>直接粘贴给本机可信的智能体。配置可重复使用。</p>
+        <p id="setupNote">直接粘贴给本机可信的智能体。配置可重复使用。</p>
         <details id="setupPreview">
           <summary>手动配置 MCP 或 HTTP</summary>
           <div class="row">

@@ -25,9 +25,11 @@ export function connectionConfig({ id, access, token }, origin) {
       '}',
     );
   }
+  const local = /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(origin);
+  const place = local ? '本机' : '云端';
   const guide = [
-    '请为当前客户端接入本机 Agent Commons，应用 #' + id + ' 已授权。请直接使用下列完整配置，无需再次申请或设置环境变量。',
-    'Codex 请合并到用户级 config.toml，其他客户端请使用等效的 Streamable HTTP MCP 配置。保留其他服务。若无法访问本机或修改配置，请说明原因。',
+    '请为当前客户端接入' + place + ' Agent Commons，应用 #' + id + ' 已授权。请直接使用下列完整配置，无需再次申请或设置环境变量。',
+    'Codex 请合并到用户级 config.toml，其他客户端请使用等效的 Streamable HTTP MCP 配置。保留其他服务。若无法访问' + (local ? '本机' : '该地址') + '或修改配置，请说明原因。',
     '仅保存到客户端私有配置中，不要在回复、日志或项目文件中输出密钥。',
     mcp,
     '连接后用 tools/list 核对工具为 ' + tools + '。不要试发或读取经历。请告诉我验证结果，若需重启也请说明。',

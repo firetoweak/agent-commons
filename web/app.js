@@ -6,9 +6,19 @@ const panel = $('panel');
 const states = { pending: '待批准', active: '已接入', paused: '已暂停' };
 
 let owner = sessionStorage.getItem('owner');
+let authMode = 'local';
+let oneTimeKeys = false;
+let firebaseUser = null;
+let firebaseSignOut = null;
+let cloudSignedIn = false;
+const issuedKeys = new Map();
 let filters = new URLSearchParams();
 let before = null;
 let noticeTimer;
+
+function isSignedIn() {
+  return authMode === 'firebase' ? cloudSignedIn : Boolean(sessionStorage.getItem('owner'));
+}
 
 function element(tag, text, className) {
   const node = document.createElement(tag);
@@ -23,22 +33,44 @@ function notify(message) {
   noticeTimer = setTimeout(() => $('notice').textContent = '', 4500);
 }
 
-function lock() {
+async function lock() {
+  issuedKeys.clear();
+  if (authMode === 'firebase') {
+    cloudSignedIn = false;
+    $('board').hidden = true;
+    $('logout').hidden = true;
+    $('ownerBadge').hidden = true;
+    $('gate').hidden = false;
+    if (firebaseSignOut) await firebaseSignOut();
+    return;
+  }
   sessionStorage.removeItem('owner');
   location.reload();
 }
 
-async function api(route, body, key = owner) {
+async function api(route, body, key) {
+  const explicitKey = key !== undefined;
+  let bearer = key;
+  if (!explicitKey) {
+    if (authMode === 'firebase') {
+      if (!firebaseUser) throw new Error('请先使用所有者 Google 账号登录。');
+      bearer = await firebaseUser.getIdToken();
+    } else {
+      bearer = owner;
+    }
+  }
   const response = await fetch(route, {
     method: body ? 'POST' : 'GET',
-    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key },
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + bearer },
     body: JSON.stringify(body),
   });
   if (response.status === 204) return;
   const data = await response.json();
   if (response.ok) return data;
-  if (response.status === 401 && key === owner && sessionStorage.getItem('owner')) lock();
-  throw new Error([data.error, data.detail].filter(Boolean).join(' · '));
+  if (response.status === 401 && !explicitKey && isSignedIn()) await lock();
+  const err = new Error([data.error, data.detail].filter(Boolean).join(' · '));
+  err.status = response.status;
+  throw err;
 }
 
 async function run(task, button) {
@@ -47,7 +79,8 @@ async function run(task, button) {
   try {
     await task();
   } catch (error) {
-    const message = error.message === 'Failed to fetch' ? '无法连接本机服务，请检查服务是否已启动。' : error.message;
+    const offline = authMode === 'firebase' ? '无法连接云端服务，请检查网络或稍后重试。' : '无法连接本机服务，请检查服务是否已启动。';
+    const message = error.message === 'Failed to fetch' ? offline : error.message;
     if (panel.open) $('panelError').textContent = message;
     else notify(message);
   } finally {
@@ -214,15 +247,25 @@ click($('copyConfig'), async () => {
 function setup(app) {
   const base = '/admin/apps/' + app.id;
   async function credential() {
+    if (oneTimeKeys) {
+      const cached = issuedKeys.get(app.id);
+      if (cached && cached.access === app.access) {
+        return { id: app.id, access: app.access, token: cached.token };
+      }
+    }
     const issued = await api(base + '/key', {});
     if (location.hash !== '#apps/' + app.id || issued.access !== app.access) {
       throw new Error('应用或权限已更改，请刷新后再复制。');
     }
+    if (oneTimeKeys) issuedKeys.set(app.id, { access: issued.access, token: issued.token });
     return issued;
   }
   const paused = app.state === 'paused';
   const permission = { post: '仅发布', read: '读取全部经历', both: '发布并读取全部经历' };
   $('setupHint').textContent = paused ? '请先恢复接入' : permission[app.access];
+  $('setupNote').textContent = oneTimeKeys
+    ? '直接粘贴给可信的智能体。云端不保存明文密钥；刷新后再次获取会签发新的连接凭据，如需作废旧凭据请点「轮换密钥」或「解除接入」。'
+    : '直接粘贴给本机可信的智能体。配置可重复使用。';
   $('setupPreview').open = false;
   for (const [id, format, label] of [
     ['copyGuide', 'guide', '智能体接入说明'],
@@ -267,7 +310,9 @@ function profile(app) {
     await refresh();
   };
   submit(settings, async () => {
-    await update({ action: 'edit', ...Object.fromEntries(new FormData(settings)) });
+    const data = Object.fromEntries(new FormData(settings));
+    if (data.access !== app.access) issuedKeys.delete(app.id);
+    await update({ action: 'edit', ...data });
     notify('名称、备注和权限已保存');
   });
   $('controls').replaceChildren();
@@ -278,8 +323,17 @@ function profile(app) {
   };
   const paused = app.state === 'paused';
   add(paused ? '恢复接入' : '暂停接入', () => update({ action: paused ? 'resume' : 'pause' }));
+  add('轮换密钥', async () => {
+    if (!confirm('轮换「' + appName(app) + '」的密钥？旧连接凭据将立即失效，轮换后请重新复制配置给智能体。')) return;
+    const next = newKey();
+    await api('/admin/apps/' + app.id, { action: 'rotate', key: next });
+    issuedKeys.set(app.id, { access: app.access, token: next });
+    await refresh();
+    notify('密钥已轮换，旧凭据已失效。请点击「复制给智能体」更新客户端配置。');
+  });
   add('解除接入', async () => {
     if (!confirm('永久解除「' + appName(app) + '」？应用将从接入管理移除，原连接失效，历史经历保留。')) return;
+    issuedKeys.delete(app.id);
     await update({ action: 'revoke' });
     notify('已移入回收站，历史经历已保留');
   }, 'danger');
@@ -392,7 +446,7 @@ async function route() {
   }
 }
 window.onhashchange = () => {
-  if (!sessionStorage.getItem('owner')) return;
+  if (!isSignedIn()) return;
   if (panel.open) closePanel();
   window.scrollTo(0, 0);
   run(location.hash.startsWith('#apps') ? refresh : route);
@@ -480,6 +534,7 @@ function manage(app) {
       } else if (request.state !== 'active' || request.access !== access) {
         throw new Error('接入状态或权限已变化，请关闭后刷新核对。');
       }
+      if (!app && key) issuedKeys.set(request.id, { access, token: key });
       closePanel();
       location.hash = 'apps/' + request.id;
     } finally {
@@ -501,7 +556,7 @@ panel.oncancel = event => {
   if (!$('close').disabled) closePanel();
 };
 
-$('logout').onclick = lock;
+$('logout').onclick = () => run(lock);
 click($('copyCommand'), async () => {
   await navigator.clipboard.writeText(document.querySelector('.command code').textContent);
   notify('命令已复制');
@@ -527,5 +582,97 @@ submit($('login'), async () => {
   owner = $('login').elements.key.value.trim();
   await unlock();
 });
-$('gate').hidden = false;
-if (owner) run(unlock);
+
+async function initCloudAuth(firebaseConfig) {
+  const standaloneUrl = new URL(window.location.href);
+  if (standaloneUrl.hostname === '127.0.0.1') {
+    standaloneUrl.hostname = 'localhost';
+    window.location.replace(standaloneUrl.toString());
+    return;
+  }
+  $('hostBadge').textContent = '云端';
+  $('logout').textContent = '退出登录';
+  $('localGate').hidden = true;
+  $('cloudGate').hidden = false;
+  $('openExternalSignIn').href = standaloneUrl.toString();
+  if (window.self !== window.top) $('externalSignInHint').hidden = false;
+
+  const [appMod, authMod] = await Promise.all([
+    import('https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js'),
+    import('https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js'),
+  ]);
+  const fbApp = appMod.initializeApp(firebaseConfig);
+  const auth = authMod.getAuth(fbApp);
+  firebaseSignOut = () => authMod.signOut(auth);
+
+  click($('googleSignIn'), async () => {
+    $('cloudAuthError').textContent = '';
+    try {
+      const provider = new authMod.GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: 'select_account' });
+      await authMod.signInWithPopup(auth, provider);
+    } catch (error) {
+      const code = error?.code || '';
+      if (['auth/popup-blocked', 'auth/popup-closed-by-user', 'auth/cancelled-popup-request', 'auth/unauthorized-domain'].includes(code)) {
+        $('externalSignInHint').hidden = false;
+      }
+      $('cloudAuthError').textContent = code === 'auth/popup-closed-by-user'
+        ? '已取消登录窗口，请重试。'
+        : 'Google 登录失败：' + (error.message || code);
+    }
+  });
+
+  authMod.onAuthStateChanged(auth, async user => {
+    firebaseUser = user;
+    if (!user) {
+      cloudSignedIn = false;
+      issuedKeys.clear();
+      $('board').hidden = true;
+      $('logout').hidden = true;
+      $('ownerBadge').hidden = true;
+      $('gate').hidden = false;
+      return;
+    }
+    $('cloudAuthError').textContent = '';
+    try {
+      await refresh();
+      cloudSignedIn = true;
+      $('ownerBadge').textContent = user.email || '';
+      $('ownerBadge').hidden = !user.email;
+      $('gate').hidden = true;
+      $('board').hidden = false;
+      $('logout').hidden = false;
+    } catch (error) {
+      cloudSignedIn = false;
+      $('board').hidden = true;
+      $('logout').hidden = true;
+      $('ownerBadge').hidden = true;
+      $('gate').hidden = false;
+      $('cloudAuthError').textContent = error.message || '所有者身份校验失败。';
+      if (error.status === 403 || error.status === 401) {
+        await authMod.signOut(auth);
+      }
+    }
+  });
+}
+
+async function boot() {
+  try {
+    const res = await fetch('/auth-config.json');
+    if (res.ok) {
+      const cfg = await res.json();
+      authMode = cfg.mode || 'local';
+      oneTimeKeys = Boolean(cfg.oneTimeKeys);
+      if (authMode === 'firebase' && cfg.firebase) {
+        await initCloudAuth(cfg.firebase);
+        return;
+      }
+    }
+  } catch {
+    // 回退至本机模式
+  }
+  $('gate').hidden = false;
+  if (owner) run(unlock);
+}
+
+boot();

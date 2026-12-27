@@ -16,13 +16,13 @@ const tools = {
 };
 
 export async function serveMcp(req, res, store, token) {
-  const { access } = store.authorize(token);
+  const { access } = await store.authorize(token);
   const server = new McpServer({ name: 'agent-commons', version: '0.1.0' });
   for (const [operation, definition] of Object.entries(tools)) {
     if (access !== 'both' && access !== operation) continue;
-    server.registerTool(operation, definition, input => {
+    server.registerTool(operation, definition, async input => {
       try {
-        const data = store.call(token, operation, input);
+        const data = await store.call(token, operation, input);
         return { content: [{ type: 'text', text: JSON.stringify(data) }], structuredContent: data };
       } catch (error) {
         if (!(error instanceof Problem)) throw error;

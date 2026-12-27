@@ -5,6 +5,8 @@
 node_modules/
 .impeccable/
 .local/
+.firebaserc
+firebase-applet-config.json
 secrets/
 credentials*.json
 token*.json

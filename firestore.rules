@@ -1,0 +1,48 @@
+rules_version = '2';
+
+// Assumed Data Model (all collections are accessed exclusively server-side via Firebase Admin SDK in src/store-firestore.js):
+// - Collection meta (ID: 'counters') -> fields: nextAppId: int, nextEntryId: int
+// - Collection apps (ID: stringified positive int) -> fields: id: int, name: string (<=60), alias: string|null (<=60), note: string|null (<=500), code: string (<=16), digest: string (64-char sha256 hex), state: string ('pending'|'active'|'paused'|'revoked'), access: string|null ('post'|'read'|'both'), created_at: string, last_seen: string|null, revoked_at: string|null, cleared_at: string|null, posts: int
+// - Collection app_tokens (ID: 64-char sha256 hex digest) -> fields: digest: string, app_id: int, kind: string ('primary'|'connection'), expires: int|null, created_at: string
+// - Collection entries (ID: stringified positive int) -> fields: id: int, author_id: int, author: string (<=60), title: string|null (<=200), content: string (<=50000), created_at: string, start_day: string|null, end_day: string|null, retry_key: string|null (<=128)
+// - Collection idempotency (ID: '{authorId}_{sha256(retryKey)}') -> fields: author_id: int, retry_key: string (<=128), entry_id: int, created_at: string
+//
+// Access Matrix (Server-Only / Backend-Mediated):
+// - meta/{docId}: get/list/create/update/delete -> server only (Firebase Admin SDK); deny all direct client SDK access
+// - apps/{appId}: get/list/create/update/delete -> server only (Firebase Admin SDK); deny all direct client SDK access
+// - app_tokens/{tokenDigest}: get/list/create/update/delete -> server only (Firebase Admin SDK); deny all direct client SDK access
+// - entries/{entryId}: get/list/create/update/delete -> server only (Firebase Admin SDK); deny all direct client SDK access
+// - idempotency/{keyId}: get/list/create/update/delete -> server only (Firebase Admin SDK); deny all direct client SDK access
+//
+// Security rationale:
+// The browser dashboard only uses Firebase Auth (Google Sign-In) to obtain an ID token and sends it to the Cloud Run Express backend (/admin/*).
+// The backend verifies the ID token and strict single-owner allowlist (OWNER_EMAIL / OWNER_UID), and verifies SHA-256 hashed app Bearer tokens for /pair, /post, /read, and /mcp.
+// Direct client access to Firestore is completely closed so no client can bypass owner allowlists, app token verification, or atomic idempotency transactions.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /meta/{docId} {
+      allow read, write: if false;
+    }
+
+    match /apps/{appId} {
+      allow read, write: if false;
+    }
+
+    match /app_tokens/{tokenDigest} {
+      allow read, write: if false;
+    }
+
+    match /entries/{entryId} {
+      allow read, write: if false;
+    }
+
+    match /idempotency/{keyId} {
+      allow read, write: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
