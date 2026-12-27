@@ -87,7 +87,7 @@ const table = (headings, rows) => {
       cell.append(value);
     }
     row.onclick = e => {
-      if (!e.target.closest('a,button') && !window.getSelection().toString()) row.querySelector('a,button')?.click();
+      if (!e.target.closest('a,button') && !window.getSelection().toString()) row.querySelector('a,button:not(.danger)')?.click();
     };
   }
   return node;
@@ -141,26 +141,61 @@ function historyButton(app) {
 }
 
 function renderTrash(archives) {
+  function clearAction(records, all = false) {
+    const button = element('button', all ? '清空回收站' : '清除', all ? 'danger' : 'link danger');
+    button.disabled = !records.length;
+    click(button, () => {
+      const cancel = element('button', '取消', 'link');
+      const confirm = element('button', all ? '确认清空' : '确认清除', 'danger');
+      const actions = element('div', '', 'row');
+      actions.append(confirm, cancel);
+      button.replaceWith(actions);
+      cancel.onclick = () => {
+        actions.replaceWith(button);
+        button.focus();
+      };
+      click(confirm, async () => {
+        cancel.disabled = true;
+        try {
+          const { cleared } = await api('/admin/trash/clear', { ids: records.map(a => a.id) });
+          await route();
+          notify(cleared ? '已清除 ' + cleared + ' 条回收站记录' : '记录已清除');
+        } finally {
+          cancel.disabled = false;
+        }
+      });
+      cancel.focus();
+    });
+    return button;
+  }
+  $('emptyTrash').replaceChildren(clearAction(archives, true));
   const rows = archives.map(app => {
     const name = element('div', appName(app));
     name.append(element('small', '来源 #' + app.id + (app.alias ? ' · ' + app.name : '')));
     return [name, app.rejected ? '已拒绝' : '已解除', app.revoked_at ? stamp(app.revoked_at) : '未记录',
-      app.posts ? historyButton(app) : '无投递记录'];
+      app.posts ? historyButton(app) : '无投递记录', clearAction([app])];
   });
-  $('archives').replaceChildren(rows.length ? table(['应用名称', '状态', '移除时间', '历史经历'], rows)
+  $('archives').replaceChildren(rows.length ? table(['应用名称', '状态', '移除时间', '历史经历', '操作'], rows)
     : empty('回收站为空', '暂无已移除的接入记录。'));
 }
 
-const configDialog = $('configDialog');
 const configText = $('configText');
-$('closeConfig').onclick = () => configDialog.close();
-configDialog.onclose = () => { configText.value = ''; };
+let previewRequest = 0;
+function clearPreview() {
+  previewRequest++;
+  $('configPreview').hidden = true;
+  configText.value = '';
+}
+$('setupPreview').ontoggle = () => {
+  if (!$('setupPreview').open) clearPreview();
+};
 
 function previewConfig(title, text, status = '') {
   $('configTitle').textContent = title;
   $('configStatus').textContent = status;
   configText.value = text;
-  configDialog.showModal();
+  $('setupPreview').open = true;
+  $('configPreview').hidden = false;
   configText.style.height = 'auto';
   configText.style.height = configText.scrollHeight + 4 + 'px';
 }
@@ -197,8 +232,9 @@ function setup(app) {
     const button = $(id);
     button.disabled = paused;
     click(button, async () => {
+      const request = ++previewRequest;
       const issued = await credential();
-      if (configDialog.open) return;
+      if (request !== previewRequest) return;
       const text = connectionConfig(issued, location.origin)[format];
       if (format !== 'guide') return previewConfig(label, text);
       try {
@@ -325,7 +361,7 @@ function show(id) {
   document.title = title + ' · Agent Commons';
 }
 async function route() {
-  if (configDialog.open) configDialog.close();
+  clearPreview();
   const [, page, value] = /^#(apps|entries|trash)(?:\/(\d+))?$/.exec(location.hash) ?? ['', 'entries'];
   const apps = page === 'apps';
   $('entryNav').classList.toggle('selected', page === 'entries');

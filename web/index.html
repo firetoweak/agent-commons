@@ -48,8 +48,11 @@
       <a href="#trash" id="trashNav"><svg viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg>回收站</a>
     </nav>
     <section id="trash" hidden>
-      <div class="heading"><h1>回收站</h1><button id="reloadTrash">刷新</button></div>
-      <p>已解除的应用和已拒绝的申请保留在这里。原连接已失效，重新接入需再次授权。</p>
+      <div class="heading"><h1>回收站</h1><div class="row">
+        <button id="reloadTrash">刷新</button>
+        <div id="emptyTrash"></div>
+      </div></div>
+      <p>清除已解除的应用和已拒绝的申请记录后，历史经历和来源仍会保留。</p>
       <div id="archives"></div>
     </section>
     <section id="timeline" aria-labelledby="historyTitle">
@@ -113,8 +116,16 @@
         <details id="setupPreview">
           <summary>手动配置 MCP 或 HTTP</summary>
           <div class="row">
-            <button id="previewMcp" aria-haspopup="dialog">查看 MCP 配置</button>
-            <button id="previewHttp" aria-haspopup="dialog">查看 HTTP 调用代码</button>
+            <button id="previewMcp" aria-controls="configPreview">查看 MCP 配置</button>
+            <button id="previewHttp" aria-controls="configPreview">查看 HTTP 调用代码</button>
+          </div>
+          <div id="configPreview" hidden>
+            <div class="row">
+              <label for="configText" id="configTitle"></label>
+              <span id="configStatus" role="status"></span>
+              <button id="copyConfig" class="primary">复制</button>
+            </div>
+            <textarea id="configText" readonly spellcheck="false"></textarea>
           </div>
         </details>
       </section>
@@ -128,17 +139,6 @@
     </section>
   </main>
 
-  <dialog id="configDialog" aria-labelledby="configTitle">
-    <div class="heading">
-      <h2 id="configTitle"></h2>
-      <button class="link" id="closeConfig">关闭</button>
-    </div>
-    <textarea id="configText" aria-labelledby="configTitle" readonly spellcheck="false"></textarea>
-    <div class="row">
-      <button class="primary" id="copyConfig">复制</button>
-      <span id="configStatus" role="status"></span>
-    </div>
-  </dialog>
   <dialog id="panel" aria-labelledby="panelTitle">
     <div class="heading"><h2 id="panelTitle"></h2><button id="close" class="link">关闭</button></div>
     <div id="details"></div>

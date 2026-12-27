@@ -81,7 +81,10 @@ nav a:hover, nav a.selected { color: var(--accent); background: #dceee6; text-de
 #filter[aria-expanded=true] { background: var(--tint); border-color: var(--accent); }
 #applied { margin-top: 8px; justify-content: space-between; }
 #entries, #apps, #archives { margin: 22px 0; }
-#archives tr:not(:has(button)) { cursor: auto; }
+#archives tr:not(:has(button.link:not(.danger))) { cursor: auto; }
+#archives .row, #trash .heading .row { flex-wrap: wrap; }
+#archives th:nth-child(2) { width: 13%; }
+#archives th:nth-child(3) { width: 24%; }
 .empty { text-align: center; padding: 70px 20px; border-block: 1px solid var(--line); }
 .empty p { margin: 12px auto; }
 #more { width: 100%; }
@@ -89,9 +92,9 @@ nav a:hover, nav a.selected { color: var(--accent); background: #dceee6; text-de
 #setup .row { flex-wrap: wrap; margin: 4px 0; }
 #setup summary { color: var(--accent); font-size: .9rem; }
 #setupHint { color: var(--muted); font-size: .86rem; }
-#configDialog { width: min(680px, 94vw); }
+#configPreview { margin-top: 14px; }
+#configTitle { margin-right: auto; font-size: .9rem; }
 #configText { font: .9rem/1.6 Consolas, monospace; background: var(--paper); max-height: 55vh; }
-#configDialog .row { margin-top: 16px; }
 #configStatus { color: var(--accent); font-size: .9rem; }
 #setup > * { min-width: 0; }
 section > div > table { width: 100%; border-spacing: 0; table-layout: fixed; background: white; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; font-size: .89rem; }

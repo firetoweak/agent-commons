@@ -65,7 +65,7 @@ export class Store {
       END;
     `);
     // 在首版数据库上原地增加可选字段，保留旧记录和应用凭据。
-    for (const [table, field] of [['entries', 'title'], ['apps', 'alias'], ['apps', 'note'], ['apps', 'revoked_at'], ['apps', 'sealed_key']]) {
+    for (const [table, field] of [['entries', 'title'], ['apps', 'alias'], ['apps', 'note'], ['apps', 'revoked_at'], ['apps', 'sealed_key'], ['apps', 'cleared_at']]) {
       if (!this.db.prepare('PRAGMA table_info(' + table + ')').all().some(c => c.name === field)) {
         this.db.exec('ALTER TABLE ' + table + ' ADD COLUMN ' + field + ' TEXT');
       }
@@ -103,7 +103,14 @@ export class Store {
   trash() {
     return this.sql.all`SELECT id, name, alias, note, revoked_at, access IS NULL AS rejected,
       (SELECT count(*) FROM entries WHERE author_id=apps.id) AS posts
-      FROM apps WHERE state='revoked' ORDER BY revoked_at DESC, id DESC`;
+      FROM apps WHERE state='revoked' AND cleared_at IS NULL ORDER BY revoked_at DESC, id DESC`;
+  }
+
+  clearTrash(ids) {
+    // 保留来源及撤销状态，只清理用户确认时看到的记录。
+    return this.sql.run`UPDATE apps SET cleared_at=${now()}, note=NULL
+      WHERE state='revoked' AND cleared_at IS NULL
+      AND id IN (SELECT value FROM json_each(${JSON.stringify(ids)}))`.changes;
   }
 
   decide(id, { action, access, alias, note, key }, owner) {

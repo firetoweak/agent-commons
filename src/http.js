@@ -65,6 +65,10 @@ export function createApp(store, ownerKey) {
   app.get('/admin/apps', (req, res) => res.json(store.apps()));
   app.get('/admin/sources', (req, res) => res.json(store.sources()));
   app.get('/admin/trash', (req, res) => res.json(store.trash()));
+  app.post('/admin/trash/clear', (req, res) => {
+    const { ids } = z.strictObject({ ids: z.array(z.number().int().positive()).min(1) }).parse(req.body);
+    res.json({ cleared: store.clearTrash(ids) });
+  });
   app.post('/admin/apps/:id', (req, res) => {
     store.decide(z.coerce.number().int().positive().parse(req.params.id), decision.parse(req.body), ownerKey);
     res.sendStatus(204);
