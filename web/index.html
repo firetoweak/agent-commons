@@ -142,8 +142,9 @@
         </details>
       </section>
       <form id="settings">
-        <label>显示名称<input name="alias" maxlength="60"></label>
+        <label>显示名称<input name="alias" maxlength="60" aria-describedby="aliasHint"></label>
         <label>访问权限<select name="access"></select></label>
+        <small id="aliasHint">保存后，接入说明和所有历史经历的来源都会显示此名称。留空使用注册名。备注仅自己可见。</small>
         <label>备注<textarea name="note" rows="2" maxlength="500"></textarea></label>
         <button class="primary">保存更改</button>
       </form>

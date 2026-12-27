@@ -59,6 +59,19 @@ test('虚构航海日志 · HTTP 脚本与 MCP 应用共享经历', async t => {
     assert.equal(next.items[0].author_id, first.data.id);
     assert.equal(next.next_before, null);
   });
+  await t.test('改名同步到历史来源，清空后回退注册名，备注不外发', async () => {
+    for (const alias of ['航海笔记本', '']) {
+      assert.equal((await api(owner, writerPath, {
+        action: 'edit', access: 'post', alias, note: '船长私注',
+      })).status, 204);
+      const page = await mcp('read', { author_id: first.data.id, view: 'preview' });
+      const row = page.items[0];
+      assert.equal(row.author_id, first.data.id);
+      assert.equal(row.author, alias || '试航日报');
+      assert.ok(!JSON.stringify(row).includes('船长私注'));
+      assert.equal((await api(analyst, '/read?id=' + row.id)).data.items[0].author, row.author);
+    }
+  });
   await t.test('解除离线脚本，旧钥匙不能再用，MCP 仍能看到来源', async () => {
     assert.equal((await api(owner, writerPath, { action: 'revoke' })).status, 204);
     assert.equal((await api(writer, '/post', draft)).status, 403);
