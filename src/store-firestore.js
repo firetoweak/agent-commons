@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
+import { firestoreOAuth } from './oauth/storage.js';
 import { Problem } from './contracts.js';
 
 const digest = token => createHash('sha256').update(token).digest('hex');
@@ -60,6 +61,7 @@ function formatEntry(entry, view) {
 export class FirestoreStore {
   constructor(db) {
     this.db = db;
+    this.oauth = firestoreOAuth(db);
     this.countersRef = db.collection('meta').doc('counters');
     this.appsCol = db.collection('apps');
     this.tokensCol = db.collection('app_tokens');
@@ -81,35 +83,38 @@ export class FirestoreStore {
         if (app.name !== name) throw new Problem(409, '此凭据已经用于其他名称。');
         return { id: app.id, name: app.name, code: app.code, state: app.state, access: app.access ?? null };
       }
-      const counterSnap = await tx.get(this.countersRef);
-      const counters = counterSnap.exists ? counterSnap.data() : { nextAppId: 0, nextEntryId: 0 };
-      const id = (counters.nextAppId ?? 0) + 1;
-      const code = randomBytes(5).toString('hex').toUpperCase();
-      const createdAt = now();
-      tx.set(this.countersRef, { nextAppId: id, nextEntryId: counters.nextEntryId ?? 0 });
-      tx.set(this.appsCol.doc(String(id)), {
-        id,
-        name,
-        alias: null,
-        note: null,
-        code,
-        digest: hash,
-        state: 'pending',
-        access: null,
-        created_at: createdAt,
-        last_seen: null,
-        revoked_at: null,
-        cleared_at: null,
-        posts: 0,
+      return this.#newApp(tx, hash, name);
+    });
+  }
+
+  async #newApp(tx, hash, name, access = null) {
+    const counters = (await tx.get(this.countersRef)).data();
+    const id = (counters?.nextAppId ?? 0) + 1;
+    const code = randomBytes(5).toString('hex').toUpperCase();
+    const state = access ? 'active' : 'pending';
+    const created_at = now();
+    tx.set(this.countersRef, { nextAppId: id, nextEntryId: counters?.nextEntryId ?? 0 });
+    tx.set(this.appsCol.doc(String(id)), {
+      id, name, alias: null, note: null, code, digest: hash, state, access,
+      created_at, last_seen: null, revoked_at: null, cleared_at: null, posts: 0,
+    });
+    tx.set(this.tokensCol.doc(hash), {
+      digest: hash, app_id: id, kind: access ? 'connection' : 'primary', expires: null, created_at,
+    });
+    return { id, name, code, state, access };
+  }
+
+  async linkOAuth(credential, { id, name, access }) {
+    const hash = digest(credential);
+    await this.db.runTransaction(async tx => {
+      if (!id) return this.#newApp(tx, hash, name, access);
+      const app = (await tx.get(this.appsCol.doc(String(id)))).data();
+      if (app?.state !== 'active' || app.access !== access) {
+        throw new Problem(409, '应用状态或权限已改变，请重新核对。');
+      }
+      tx.set(this.tokensCol.doc(hash), {
+        digest: hash, app_id: id, kind: 'connection', expires: null, created_at: now(),
       });
-      tx.set(tokenRef, {
-        digest: hash,
-        app_id: id,
-        kind: 'primary',
-        expires: null,
-        created_at: createdAt,
-      });
-      return { id, name, code, state: 'pending', access: null };
     });
   }
 
@@ -287,7 +292,7 @@ export class FirestoreStore {
     const tokenSnap = tx ? await tx.get(tokenRef) : await tokenRef.get();
     if (!tokenSnap.exists) throw new Problem(401, '未识别的应用凭据，请先申请配对。');
     const tokenDoc = tokenSnap.data();
-    const isConnection = token.startsWith('acx_');
+    const isConnection = !token.startsWith('ac_');
     if (isConnection ? tokenDoc.kind !== 'connection' : tokenDoc.kind !== 'primary') {
       throw new Problem(401, '未识别的应用凭据，请先申请配对。');
     }

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { McpConnection } from './McpConnection';
 import { ApplicationProfile } from './ApplicationProfile';
 import { permission, type Access } from './connection';
 import { messageOf, type Application, type Client } from './request';
@@ -34,9 +35,10 @@ export function Applications({ apps, id, refresh, ...props }: Props) {
       <h1>接入管理</h1>
       <div className="row">
         <button onClick={refresh}>刷新</button>
-        <button id="create" className="primary" onClick={() => setGrant('new')}>接入应用</button>
+        <button id="create" onClick={() => setGrant('new')}>手动接入</button>
       </div>
     </div>
+    <McpConnection notify={props.notify} />
     <div className="row tools">
       <input type="search" placeholder="搜索应用名称或备注" aria-label="搜索应用" value={query} onChange={e => setQuery(e.target.value)} />
       <select aria-label="接入状态" value={state} onChange={e => setState(e.target.value)}>
@@ -45,7 +47,7 @@ export function Applications({ apps, id, refresh, ...props }: Props) {
       </select>
     </div>
     <div id="apps">
-      {!apps.length ? <Empty title="还没有应用"><p>点击「接入应用」添加应用，或在外部发起配对后刷新。</p></Empty> :
+      {!apps.length ? <Empty title="还没有应用"><p>在浏览器批准连接后，点「刷新」查看应用。</p></Empty> :
         !visible.length ? <Empty title="未找到应用"><p>尝试其他名称或状态。</p></Empty> :
         <Table headings={['应用名称', '状态', '权限', '投递数', '最近活动', '操作']} rows={visible} cells={app => {
           const pending = app.state === 'pending';
@@ -111,9 +113,10 @@ function GrantDialog({ app, client, close, refresh }: {
     if (!busy) close();
   }}>
     <div className="heading">
-      <h2 id="panelTitle">{app?.name ?? '接入应用'}</h2>
+      <h2 id="panelTitle">{app?.name ?? '手动接入'}</h2>
       <button className="link" disabled={busy} onClick={close}>关闭</button>
     </div>
+    {!app && <p>适用于 HTTP 脚本，以及使用 Bearer 令牌或自定义请求头的 MCP 客户端。</p>}
     {app && <>
       <p>#{app.id} · 待批准 · {stamp(app.created_at)} 申请</p>
       <strong>核对码　{app.code}</strong>

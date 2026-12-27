@@ -11,7 +11,7 @@ export const application = z.strictObject({
   name: z.string().trim().min(1).max(60).regex(/^[^\p{Cc}]+$/u),
 });
 
-const access = z.enum(['post', 'read', 'both']);
+export const access = z.enum(['post', 'read', 'both']);
 export const decision = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('approve'), access, key: z.string().regex(/^ac_[\w-]{43}$/).optional() }),
   z.strictObject({ action: z.literal('edit'), access, alias: z.string().trim().max(60), note: z.string().trim().max(500) }),

@@ -1,5 +1,5 @@
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
+import { toNodeHandler } from '@modelcontextprotocol/node';
 import { post, read, Problem } from './contracts.js';
 
 const tools = {
@@ -15,14 +15,14 @@ const tools = {
   },
 };
 
-export async function serveMcp(req, res, store, token) {
-  const { access } = await store.authorize(token);
+function createServer(store, { credential, appId, access }) {
   const server = new McpServer({ name: 'agent-commons', version: '0.1.0' });
   for (const [operation, definition] of Object.entries(tools)) {
     if (access !== 'both' && access !== operation) continue;
-    server.registerTool(operation, definition, async input => {
+    const description = '当前应用 #' + appId + '。' + definition.description;
+    server.registerTool(operation, { ...definition, description }, async input => {
       try {
-        const data = await store.call(token, operation, input);
+        const data = await store.call(credential, operation, input);
         return { content: [{ type: 'text', text: JSON.stringify(data) }], structuredContent: data };
       } catch (error) {
         if (!(error instanceof Problem)) throw error;
@@ -30,10 +30,12 @@ export async function serveMcp(req, res, store, token) {
       }
     });
   }
-  const transport = new StreamableHTTPServerTransport({
-    sessionIdGenerator: undefined, enableJsonResponse: true,
-  });
-  res.once('close', () => server.close());
-  await server.connect(transport);
-  await transport.handleRequest(req, res, req.body);
+  return server;
+}
+
+// 同一份工具定义交给 SDK，自动处理 server/discover 和旧版 initialize。
+export function mcpHandler(store) {
+  const handler = createMcpHandler(({ authInfo }) => createServer(store, authInfo.extra));
+  const serve = toNodeHandler(handler);
+  return (req, res) => serve(req, res, req.body);
 }

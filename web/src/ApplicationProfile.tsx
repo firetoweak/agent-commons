@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { agentGuide, manualHttp, manualToml, permission, type Access } from './connection';
+import { McpConnection } from './McpConnection';
+import { bearerValue, manualHttp, manualMcp, manualToml, permission, type Access, type Connection } from './connection';
 import { messageOf, type Connected } from './request';
 import { appName, stamp, states, type HistoryProps, type PanelProps } from './ui';
 
@@ -17,7 +18,7 @@ export function ApplicationProfile({ client, notify, app, refresh, onHistory }: 
   const paused = app.state === 'paused';
 
   async function update(action: 'edit' | 'pause' | 'resume' | 'rotate' | 'revoke') {
-    if (action === 'rotate' && !confirm('轮换「' + appName(app) + '」的密钥？旧连接凭据将立即失效。请将新令牌填入客户端的私有凭据框。')) return;
+    if (action === 'rotate' && !confirm('轮换「' + appName(app) + '」的密钥？所有连接将立即失效。OAuth 客户端需要重新授权，手动接入请更新令牌。')) return;
     if (action === 'revoke' && !confirm('永久解除「' + appName(app) + '」？应用将从接入管理移除，原连接失效，历史经历保留。')) return;
     setBusy(true);
     try {
@@ -27,7 +28,7 @@ export function ApplicationProfile({ client, notify, app, refresh, onHistory }: 
         notify('名称、备注和权限已保存');
       } else if (action === 'rotate') {
         await client.decide(app.id, { action });
-        notify('密钥已轮换，旧凭据已失效。请点击「复制连接令牌」更新客户端凭据。');
+        notify('密钥已轮换，请重新授权或更新手动令牌。');
       } else {
         await client.decide(app.id, { action });
         if (action === 'revoke') notify('已移入回收站，历史经历已保留');
@@ -79,10 +80,15 @@ export function ApplicationProfile({ client, notify, app, refresh, onHistory }: 
 }
 
 const labels = {
-  guide: '智能体接入说明（不含令牌）', token: '连接令牌（请勿发送到聊天）',
+  token: '连接令牌', header: 'Authorization 请求头值', generic: '通用 MCP 配置（含令牌）',
   mcp: 'MCP 示例（TOML） · 适用于 Codex', http: 'HTTP 调用代码 · PowerShell',
 };
 type Format = keyof typeof labels;
+const formats: Record<Format, (value: Connection) => string> = {
+  token: ({ token }) => token,
+  header: ({ token }) => bearerValue(token),
+  generic: manualMcp, mcp: manualToml, http: manualHttp,
+};
 
 function Setup({ client, app, changed, disabled, setCopying, notify }: PanelProps & {
   app: Connected; changed: boolean; disabled: boolean; setCopying(busy: boolean): void;
@@ -97,7 +103,7 @@ function Setup({ client, app, changed, disabled, setCopying, notify }: PanelProp
     if (!box || !preview) return;
     box.style.height = 'auto';
     box.style.height = box.scrollHeight + 4 + 'px';
-    if (preview.format === 'guide' || preview.format === 'token') box.select();
+    if (preview.format === 'token' || preview.format === 'header') box.select();
   }, [preview]);
 
   async function show(format: Format) {
@@ -106,25 +112,18 @@ function Setup({ client, app, changed, disabled, setCopying, notify }: PanelProp
     setPreview(null);
     setStatus('');
     try {
-      const origin = location.origin;
-      let text: string;
-      if (format === 'guide') {
-        text = agentGuide({ id: app.id, access: app.access, origin, displayName: appName(app) });
-      } else {
-        const credential = await client.credential(app);
-        // 迟到的签发响应不能展示到另一个应用，也不能改写剪贴板。
-        if (!details.current || client.signal.aborted || location.hash !== '#apps/' + app.id) return;
-        text = format === 'token' ? credential.token
-          : (format === 'mcp' ? manualToml : manualHttp)({ ...credential, origin });
-      }
-      if (format === 'guide' || format === 'token') {
+      const credential = await client.credential(app);
+      // 迟到的签发响应不能展示到另一个应用，也不能改写剪贴板。
+      if (!details.current?.open || client.signal.aborted || location.hash !== '#apps/' + app.id) return;
+      const text = formats[format]({ ...credential, origin: location.origin });
+      if (format === 'token' || format === 'header') {
         try {
           await navigator.clipboard.writeText(text);
-          notify(format === 'guide' ? '已复制接入说明，不含令牌。' : '已复制纯令牌。只粘贴到客户端的凭据输入框。');
+          notify('已复制' + labels[format]);
           return;
         } catch {
           if (!details.current) return;
-          if (format === 'token' && !confirm('浏览器无法复制。要显示连接令牌供手动复制吗？请确认屏幕仅自己可见。')) return;
+          if (!confirm('浏览器无法复制。要显示连接令牌供手动复制吗？请确认屏幕仅自己可见。')) return;
           details.current.open = true;
           setStatus('请手动复制选中的内容');
         }
@@ -150,23 +149,25 @@ function Setup({ client, app, changed, disabled, setCopying, notify }: PanelProp
     <h2 id="setupHeading">接入配置</h2>
     <span id="setupHint">{app.state === 'paused' ? '请先恢复接入' :
       appName(app) + ' · #' + app.id + ' · ' + permission[app.access]}</span>
-    <div className="row">
-      <button className="primary" id="copyGuide" disabled={disabled} onClick={() => show('guide')}>复制给智能体</button>
-      <span>接入说明不含令牌，可粘贴给智能体。</span>
-    </div>
-    <div className="row">
-      <button id="copyToken" disabled={disabled} onClick={() => show('token')}>复制连接令牌</button>
-      <span>仅粘贴到客户端的 Bearer 令牌框，请勿发到聊天。</span>
-    </div>
-    <p id="setupNote">{client.oneTimeKeys
-      ? '刷新后再次获取令牌或查看示例会签发新令牌。要让旧令牌失效，请轮换密钥或解除接入。'
-      : '本机令牌可重复使用。轮换密钥或解除接入后，旧令牌失效。'}</p>
+    <McpConnection notify={notify} app={app} disabled={disabled} changed={changed} />
     <details id="setupPreview" ref={details} onToggle={e => {
       if (!e.currentTarget.open) setPreview(null);
     }}>
-      <summary>手动配置 MCP 或 HTTP</summary>
-      <p>以下示例包含完整令牌，仅用于私有配置。请勿发给智能体。</p>
+      <summary>手动配置 Bearer、请求头或 HTTP</summary>
       <div className="row">
+        <button id="copyToken" disabled={disabled} onClick={() => show('token')}>复制连接令牌</button>
+        <span>有 Bearer 令牌框时，填入纯令牌。</span>
+      </div>
+      <div className="row">
+        <button disabled={disabled} onClick={() => show('header')}>复制请求头值</button>
+        <span>自定义请求头名称填 <code>Authorization</code>，复制的值已含 Bearer 前缀。</span>
+      </div>
+      <p id="setupNote">{client.oneTimeKeys
+        ? '刷新后再次获取令牌或查看示例会签发新令牌。轮换密钥或解除接入会让原连接失效。'
+        : '本机令牌可重复使用。轮换密钥或解除接入后，旧令牌失效。'}</p>
+      <p>以下配置包含完整令牌。</p>
+      <div className="row">
+        <button disabled={disabled} aria-controls="configPreview" onClick={() => show('generic')}>查看通用 MCP 配置</button>
         <button disabled={disabled} aria-controls="configPreview" onClick={() => show('mcp')}>查看 MCP 示例（TOML）</button>
         <button disabled={disabled} aria-controls="configPreview" onClick={() => show('http')}>查看 HTTP 调用代码</button>
       </div>

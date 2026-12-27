@@ -1,5 +1,6 @@
 import type { Access, Credential } from './connection';
 
+export type ConsentChoice = { deny: true } | { id: number; access: Access } | { name: string; access: Access };
 export type Source = { id: number; name: string; alias: string | null };
 export type Archive = Source & { posts: number; rejected: number; revoked_at: string | null };
 export type Application = Source & {
@@ -68,18 +69,22 @@ export function createClient(getToken: () => Promise<string>, oneTimeKeys: boole
   // 同一会话、同一应用共享签发请求。即使切换页面，也不重复签发或用迟到的结果覆盖轮换。
   const issued = new Map<number, Promise<string>>();
 
-  async function admin<T>(path: string, body?: object, signal?: AbortSignal) {
+  async function ownerRequest<T>(path: string, body?: object, signal?: AbortSignal) {
     const active = signal ? AbortSignal.any([session.signal, signal]) : session.signal;
     try {
       const token = await getToken();
       active.throwIfAborted();
-      return await request<T>('/admin/' + path, token, active, body);
+      return await request<T>(path, token, active, body);
     } catch (error) {
       if (!active.aborted && error instanceof HttpError && [401, 403].includes(error.status)) {
         onExpired(error.message);
       }
       throw error;
     }
+  }
+
+  function admin<T>(path: string, body?: object, signal?: AbortSignal) {
+    return ownerRequest<T>('/admin/' + path, body, signal);
   }
 
   function remember(id: number, token: string) {
@@ -105,6 +110,9 @@ export function createClient(getToken: () => Promise<string>, oneTimeKeys: boole
       session.abort();
       issued.clear();
     },
+    consentDetails: (uid: string, signal: AbortSignal) =>
+      ownerRequest<{ name: string; clientId: string; redirectUri: string }>('/consent/' + uid + '/details', undefined, signal),
+    consent: (uid: string, choice: ConsentChoice) => ownerRequest<{ redirect: string }>('/consent/' + uid, choice),
     apps: (signal?: AbortSignal) => admin<Application[]>('apps', undefined, signal),
     sources: (signal: AbortSignal) => admin<Source[]>('sources', undefined, signal),
     trash: (signal: AbortSignal) => admin<Archive[]>('trash', undefined, signal),

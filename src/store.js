@@ -1,5 +1,6 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
+import { sqliteOAuth } from './oauth/storage.js';
 import { Problem } from './contracts.js';
 
 const digest = token => createHash('sha256').update(token).digest('hex');
@@ -71,6 +72,7 @@ export class Store {
       }
     }
     this.sql = this.db.createTagStore();
+    this.oauth = sqliteOAuth(this.db, this.sql);
   }
 
   close() {
@@ -87,6 +89,25 @@ export class Store {
     if (app.state === 'revoked') throw new Problem(403, '接入已解除，请换用新凭据重新申请。');
     if (app.name !== name) throw new Problem(409, '此凭据已经用于其他名称。');
     return app;
+  }
+
+  linkOAuth(credential, { id, name, access }) {
+    const hash = digest(credential);
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      if (!id) {
+        const code = randomBytes(5).toString('hex').toUpperCase();
+        id = this.sql.run`INSERT INTO apps(name, code, digest, state, access, created_at)
+          VALUES (${name}, ${code}, ${hash}, 'active', ${access}, ${now()})`.lastInsertRowid;
+      }
+      const result = this.sql.run`INSERT INTO connections
+        SELECT ${hash}, id, NULL FROM apps WHERE id=${id} AND state='active' AND access=${access}`;
+      if (!result.changes) throw new Problem(409, '应用状态或权限已改变，请重新核对。');
+      this.db.exec('COMMIT');
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
   }
 
   apps() {
@@ -158,7 +179,7 @@ export class Store {
 
   authorize(token, operation) {
     const hash = digest(token);
-    const app = token.startsWith('acx_')
+    const app = !token.startsWith('ac_')
       ? this.sql.get`SELECT id, name, state, access, expires FROM apps JOIN connections ON app_id=id
           WHERE connections.digest=${hash} AND (expires IS NULL OR expires > ${Date.now()})`
       : this.sql.get`SELECT id, name, state, access FROM apps WHERE digest=${hash}`;

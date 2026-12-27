@@ -119,7 +119,7 @@ function createMemoryFirestore() {
   };
 }
 
-export async function startCloud(t, { allowedHosts } = {}) {
+export async function startCloud(t, options = {}) {
   const db = createMemoryFirestore();
   const store = new FirestoreStore(db);
   const ownerAuth = createFirebaseOwnerAuth({
@@ -137,7 +137,7 @@ export async function startCloud(t, { allowedHosts } = {}) {
       appId: '1:123:web:abc',
     },
   });
-  const server = createApp(store, ownerAuth, { mode: 'cloud', allowedHosts }).listen(0, '127.0.0.1');
+  const server = createApp(store, ownerAuth, { mode: 'cloud', ...options }).listen(0, '127.0.0.1');
   await once(server, 'listening');
   const url = 'http://127.0.0.1:' + server.address().port;
   const clients = [];
