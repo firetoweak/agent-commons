@@ -83,7 +83,8 @@ nav a:hover, nav a.selected { color: var(--accent); background: #dceee6; text-de
 #criteria { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding-top: 14px; }
 #filter[aria-expanded=true] { background: var(--tint); border-color: var(--accent); }
 #applied { margin-top: 8px; justify-content: space-between; }
-#entries, #apps { margin: 22px 0; }
+#entries, #apps, #archives { margin: 22px 0; }
+#archives tr:not(:has(button)) { cursor: auto; }
 .empty { text-align: center; padding: 70px 20px; border-block: 1px solid var(--line); }
 .empty p { margin: 12px auto; }
 #more { width: 100%; }
@@ -152,7 +153,9 @@ dialog p { margin: 8px 0; }
   .bar { height: 62px; }
 }
 @media (max-width: 760px) {
-  #entries table, #apps table, tbody { display: block; }
+  #archives table, #entries table, #apps table, tbody { display: block; }
+  #archives tr { display: grid; padding: 12px; border-top: 1px solid var(--line); }
+  #archives td { padding: 3px; border: 0; }
   #board section > div > table thead { display: none; }
   #apps tr, #entries tr { display: grid; grid-template-columns: minmax(0,1fr) auto; padding: 12px; border-bottom: 1px solid var(--line); align-items: center; }
   #apps td, #entries td { border: 0; padding: 4px 0; font-size: .8rem; }
@@ -170,5 +173,8 @@ dialog p { margin: 8px 0; }
   dialog { padding: 20px; }
   .heading { flex-wrap: wrap; }
   h1 { font-size: 1.3rem; }
+  nav { flex-wrap: wrap; gap: 4px; }
+  nav a { padding-inline: 7px; gap: 4px; }
+  nav svg { display: none; }
   #body tbody { display: table-row-group; }
 }

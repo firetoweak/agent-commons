@@ -1,7 +1,7 @@
 const $ = id => document.getElementById(id);
 const form = $('search');
 const panel = $('panel');
-const states = { pending: '待批准', active: '已接入', paused: '已暂停', revoked: '已解除' };
+const states = { pending: '待批准', active: '已接入', paused: '已暂停' };
 
 let owner = sessionStorage.getItem('owner');
 let filters = new URLSearchParams();
@@ -69,6 +69,7 @@ function stamp(value) {
 }
 
 let applications = [];
+let sources = [];
 const appName = app => app.alias || app.name;
 const count = value => value.toLocaleString('zh-CN');
 const table = (headings, rows) => {
@@ -84,7 +85,7 @@ const table = (headings, rows) => {
       cell.append(value);
     }
     row.onclick = e => {
-      if (!e.target.closest('a,button') && !window.getSelection().toString()) row.querySelector('a,button').click();
+      if (!e.target.closest('a,button') && !window.getSelection().toString()) row.querySelector('a,button')?.click();
     };
   }
   return node;
@@ -112,10 +113,10 @@ function renderApps() {
     const action = pending ? element('button', appName(a), 'link') : link(appName(a), '#apps/' + a.id);
     if (pending) click(action, () => manage(a));
     name.append(action, element('small', pending ? '核对码 ' + a.code : '来源 #' + a.id + (a.note ? ' · ' + a.note : '')));
-    const open = pending ? element('button', '审批') : link(a.state === 'revoked' ? '查看' : '管理', '#apps/' + a.id);
+    const open = pending ? element('button', '审批') : link('管理', '#apps/' + a.id);
     if (pending) click(open, () => manage(a));
     return [name, element('span', states[a.state], 'state ' + a.state),
-      a.state === 'revoked' ? '无' : ({post:'仅发布',read:'只读',both:'读写'})[a.access] || '未授权',
+      ({post:'仅发布',read:'只读',both:'读写'})[a.access] || '未授权',
       count(a.posts), a.last_seen ? stamp(a.last_seen) : '尚未读写', open];
   });
   $('apps').replaceChildren(rows.length ? table(['应用名称', '状态', '权限', '投递数', '最近活动', '操作'], rows)
@@ -126,12 +127,7 @@ $('findApp').oninput = renderApps;
 $('status').onchange = renderApps;
 $('settings').elements.access.replaceChildren(...Array.from($('grant').elements.access.options, o => o.cloneNode(true)));
 
-function profile(app) {
-  const settings = $('settings');
-  const revoked = app.state === 'revoked';
-  $('profileName').textContent = appName(app);
-  $('profileState').textContent = states[app.state];
-  $('profileState').className = 'state ' + app.state;
+function historyButton(app) {
   const history = element('button', '查看投递记录（' + app.posts + '）', 'link');
   click(history, () => {
     clearFilters();
@@ -139,11 +135,28 @@ function profile(app) {
     form.elements.author_id.value = app.id;
     location.hash = 'entries';
   });
+  return history;
+}
+
+function renderTrash(archives) {
+  const rows = archives.map(app => {
+    const name = element('div', appName(app));
+    name.append(element('small', '来源 #' + app.id + (app.alias ? ' · ' + app.name : '')));
+    return [name, app.rejected ? '已拒绝' : '已解除', app.revoked_at ? stamp(app.revoked_at) : '未记录',
+      app.posts ? historyButton(app) : '无投递记录'];
+  });
+  $('archives').replaceChildren(rows.length ? table(['应用名称', '状态', '移除时间', '历史经历'], rows)
+    : empty('回收站为空', '暂无已移除的接入记录。'));
+}
+
+function profile(app) {
+  const settings = $('settings');
+  $('profileName').textContent = appName(app);
+  $('profileState').textContent = states[app.state];
+  $('profileState').className = 'state ' + app.state;
   $('facts').replaceChildren(element('p', '来源 #' + app.id + '　注册名称　' + app.name),
     element('p', '申请时间　' + stamp(app.created_at)),
-    element('p', '最近活动　' + (app.last_seen ? stamp(app.last_seen) : '尚未读写')), history);
-  if (revoked) $('facts').append(element('p', '密钥已失效，历史记录仍可查看。' + (app.note || '')));
-  settings.hidden = revoked;
+    element('p', '最近活动　' + (app.last_seen ? stamp(app.last_seen) : '尚未读写')), historyButton(app));
   settings.elements.alias.value = app.alias ?? '';
   settings.elements.alias.placeholder = app.name;
   settings.elements.access.value = app.access;
@@ -157,7 +170,6 @@ function profile(app) {
     notify('名称、备注和权限已保存');
   });
   $('controls').replaceChildren();
-  if (revoked) return;
   const add = (label, task, style) => {
     const button = element('button', label, style);
     click(button, task);
@@ -176,7 +188,9 @@ function profile(app) {
     panel.showModal();
   });
   add('解除接入', async () => {
-    if (confirm('永久解除「' + appName(app) + '」？旧密钥将失效，历史经历保留。')) await update({ action: 'revoke' });
+    if (!confirm('永久解除「' + appName(app) + '」？应用将从接入管理移除，旧密钥失效，历史经历保留。')) return;
+    await update({ action: 'revoke' });
+    notify('已移入回收站，历史经历已保留');
   }, 'danger');
 }
 
@@ -187,7 +201,7 @@ function renderEntry(entry) {
   const snippet = entry.title ? preview : preview.slice(title.length).trim();
   cell.append(link(title || '记录 #' + entry.id, '#entries/' + entry.id));
   if (snippet) cell.append(element('small', snippet.split('\n')[0].replace(/^#+\s+/, '')));
-  const source = applications.find(a => a.id === entry.author_id);
+  const source = sources.find(a => a.id === entry.author_id);
   const author = element('div', source ? appName(source) : entry.author);
   author.append(element('small', '来源 #' + entry.author_id));
   return [cell, author, count(entry.length), stamp(entry.created_at)];
@@ -252,20 +266,28 @@ async function record(id) {
 
 function show(id) {
   for (const section of document.querySelectorAll('#board > section')) section.hidden = section.id !== id;
-  document.title = (['connections', 'profile'].includes(id) ? '接入管理' : '经历管理') + ' · Agent Commons';
+  const title = id === 'trash' ? '回收站' : ['connections', 'profile'].includes(id) ? '接入管理' : '经历管理';
+  document.title = title + ' · Agent Commons';
 }
 async function route() {
-  const [, page, value] = /^#(apps|entries)(?:\/(\d+))?$/.exec(location.hash) ?? ['', 'entries'];
+  const [, page, value] = /^#(apps|entries|trash)(?:\/(\d+))?$/.exec(location.hash) ?? ['', 'entries'];
   const apps = page === 'apps';
-  $('entryNav').classList.toggle('selected', !apps);
+  $('entryNav').classList.toggle('selected', page === 'entries');
+  $('trashNav').classList.toggle('selected', page === 'trash');
   $('appNav').classList.toggle('selected', apps);
-  if (apps) {
+  if (page === 'trash') {
+    const archives = await api('/admin/trash');
+    if (location.hash !== '#trash') return;
+    renderTrash(archives);
+    show('trash');
+  } else if (apps) {
     revision++;
     const app = applications.find(a => a.id === Number(value));
     if (app && app.state !== 'pending') {
       profile(app);
       show('profile');
     } else {
+      if (value) history.replaceState(null, '', '#apps');
       renderApps();
       show('connections');
     }
@@ -281,20 +303,21 @@ window.onhashchange = () => {
   if (!sessionStorage.getItem('owner')) return;
   if (panel.open) closePanel();
   window.scrollTo(0, 0);
-  run(location.hash === '#apps' ? refresh : route);
+  run(location.hash.startsWith('#apps') ? refresh : route);
 };
 $('back').onclick = () => { location.hash = 'entries'; };
 async function refresh() {
-  applications = await api('/admin/apps');
+  [applications, sources] = await Promise.all([api('/admin/apps'), api('/admin/sources')]);
   $('pending').textContent = applications.filter(a => a.state === 'pending').length || '';
   const select = form.elements.author_id;
   const selected = select.value;
-  select.replaceChildren(new Option('全部应用', ''), ...applications.map(a => new Option(appName(a) + ' · #' + a.id, a.id)));
+  select.replaceChildren(new Option('全部来源', ''), ...sources.map(a => new Option(appName(a) + ' · #' + a.id, a.id)));
   select.value = selected;
   entries = [];
   await route();
 }
 click($('reloadApps'), refresh);
+click($('reloadTrash'), refresh);
 
 function clearFilters() {
   form.reset();

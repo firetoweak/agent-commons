@@ -45,7 +45,13 @@
     <nav aria-label="管理页面">
       <a href="#entries" id="entryNav"><svg viewBox="0 0 24 24"><path d="M4 4h6l2 3h8v13H4zM4 10h16"/></svg>经历管理</a>
       <a href="#apps" id="appNav"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>接入管理<span id="pending"></span></a>
+      <a href="#trash" id="trashNav"><svg viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg>回收站</a>
     </nav>
+    <section id="trash" hidden>
+      <div class="heading"><h1>回收站</h1><button id="reloadTrash">刷新</button></div>
+      <p>已解除的应用和已拒绝的申请保留在这里。旧密钥已失效，重新接入需再次授权。</p>
+      <div id="archives"></div>
+    </section>
     <section id="timeline" aria-labelledby="historyTitle">
       <div class="heading">
         <h1 id="historyTitle">经历管理</h1>
@@ -83,7 +89,7 @@
         <input type="search" id="findApp" placeholder="搜索应用名称或备注" aria-label="搜索应用">
         <select id="status" aria-label="接入状态">
           <option value="">全部状态</option><option value="pending">待批准</option>
-          <option value="active">已接入</option><option value="paused">已暂停</option><option value="revoked">已解除</option>
+          <option value="active">已接入</option><option value="paused">已暂停</option>
         </select>
       </div>
       <div id="apps"></div>

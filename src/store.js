@@ -31,7 +31,7 @@ export class Store {
       ) STRICT;
     `);
     // 在首版数据库上原地增加可选字段，保留旧记录和应用凭据。
-    for (const [table, field] of [['entries', 'title'], ['apps', 'alias'], ['apps', 'note']]) {
+    for (const [table, field] of [['entries', 'title'], ['apps', 'alias'], ['apps', 'note'], ['apps', 'revoked_at']]) {
       if (!this.db.prepare('PRAGMA table_info(' + table + ')').all().some(c => c.name === field)) {
         this.db.exec('ALTER TABLE ' + table + ' ADD COLUMN ' + field + ' TEXT');
       }
@@ -58,7 +58,18 @@ export class Store {
   apps() {
     return this.sql.all`SELECT id, name, alias, note, code, state, access, created_at, last_seen,
       (SELECT count(*) FROM entries WHERE author_id=apps.id) AS posts
-      FROM apps ORDER BY state='pending' DESC, state='revoked', id DESC`;
+      FROM apps WHERE state != 'revoked' ORDER BY state='pending' DESC, id DESC`;
+  }
+
+  sources() {
+    return this.sql.all`SELECT id, name, alias FROM apps
+      WHERE EXISTS (SELECT 1 FROM entries WHERE author_id=apps.id) ORDER BY id DESC`;
+  }
+
+  trash() {
+    return this.sql.all`SELECT id, name, alias, note, revoked_at, access IS NULL AS rejected,
+      (SELECT count(*) FROM entries WHERE author_id=apps.id) AS posts
+      FROM apps WHERE state='revoked' ORDER BY revoked_at DESC, id DESC`;
   }
 
   decide(id, { action, access, alias, note, key }) {
@@ -75,7 +86,8 @@ export class Store {
       approve: ['pending', 'active'], pause: ['active', 'paused'],
       resume: ['paused', 'active'], revoke: [null, 'revoked'],
     }[action];
-    const result = this.sql.run`UPDATE apps SET state=${to}, access=coalesce(${access ?? null}, access)
+    const result = this.sql.run`UPDATE apps SET state=${to}, access=coalesce(${access ?? null}, access),
+      revoked_at=${to === 'revoked' ? now() : null}
       WHERE id=${id} AND state != 'revoked' AND (${from} IS NULL OR state=${from})`;
     if (!result.changes) throw new Problem(409, '申请不存在或状态已改变，请刷新后核对。');
   }

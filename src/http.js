@@ -61,6 +61,8 @@ export function createApp(store, ownerKey) {
     next();
   });
   app.get('/admin/apps', (req, res) => res.json(store.apps()));
+  app.get('/admin/sources', (req, res) => res.json(store.sources()));
+  app.get('/admin/trash', (req, res) => res.json(store.trash()));
   app.post('/admin/apps/:id', (req, res) => {
     store.decide(z.coerce.number().int().positive().parse(req.params.id), decision.parse(req.body));
     res.sendStatus(204);
