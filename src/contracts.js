@@ -7,8 +7,11 @@ export class Problem extends Error {
   }
 }
 
+// C0、DEL 和 C1 覆盖 Unicode Cc，导出到 MCP 的 pattern 也可由非 JS 客户端解析。
+const noControlCharacters = /^[^\u0000-\u001F\u007F-\u009F]+$/u;
+
 export const application = z.strictObject({
-  name: z.string().trim().min(1).max(60).regex(/^[^\p{Cc}]+$/u),
+  name: z.string().trim().min(1).max(60).regex(noControlCharacters),
 });
 
 export const access = z.enum(['post', 'read', 'both']);
@@ -20,7 +23,7 @@ export const decision = z.discriminatedUnion('action', [
 ]);
 
 export const post = z.strictObject({
-  title: z.string().trim().min(1).max(200).regex(/^[^\p{Cc}]+$/u).optional().describe('可选的经历标题'),
+  title: z.string().trim().min(1).max(200).regex(noControlCharacters).optional().describe('可选的经历标题'),
   content: z.string().min(1).max(50000).regex(/\S/).refine(s => !s.includes('\0'))
     .describe('经历正文，保留原文。请勿发布密钥或未经授权的材料。'),
   period: z.strictObject({ from: z.iso.date(), to: z.iso.date() })
