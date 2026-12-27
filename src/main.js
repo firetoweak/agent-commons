@@ -16,7 +16,7 @@ if (isCloud) {
   const db = getFirestore(adminApp, firebase.firestoreDatabaseId);
   const auth = getAuth(adminApp);
   const ownerAuth = createFirebaseOwnerAuth({
-    verifyIdToken: (token, checkRevoked) => auth.verifyIdToken(token, checkRevoked),
+    verifyIdToken: token => auth.verifyIdToken(token),
     ownerEmail: process.env.OWNER_EMAIL,
     ownerUid: process.env.OWNER_UID,
     firebase,

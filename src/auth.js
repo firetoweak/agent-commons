@@ -40,8 +40,9 @@ export function createFirebaseOwnerAuth({ verifyIdToken, ownerEmail, ownerUid, f
       if (!match) throw new Problem(401, '请先使用所有者 Google 账号登录。');
       let decoded;
       try {
-        decoded = await verifyIdToken(match[1], true);
-      } catch {
+        decoded = await verifyIdToken(match[1]);
+      } catch (error) {
+        console.error('Owner ID token verification failed:', error?.code || error?.message || error);
         throw new Problem(401, '登录状态已失效，请重新登录。');
       }
       const uidMatch = !normalizedUid || decoded.uid === normalizedUid;
