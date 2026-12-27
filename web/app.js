@@ -1,3 +1,5 @@
+import { connectionConfig } from './connection.js';
+
 const $ = id => document.getElementById(id);
 const form = $('search');
 const panel = $('panel');
@@ -149,7 +151,34 @@ function renderTrash(archives) {
     : empty('回收站为空', '暂无已移除的接入记录。'));
 }
 
+function setup(app) {
+  const config = connectionConfig(app, location.origin);
+  $('setupHint').textContent = config.hint;
+  $('envName').textContent = config.variable;
+  $('setupPreview').open = false;
+  for (const [id, target, text, label] of [
+    ['copyGuide', 'guide', config.guide, '智能体接入说明'],
+    ['copyMcp', 'mcpConfig', config.mcp, 'Codex MCP 配置'],
+    ['copyHttp', 'httpExample', config.http, 'PowerShell 示例'],
+  ]) {
+    $(target).textContent = text;
+    click($(id), async () => {
+      try {
+        await navigator.clipboard.writeText(text);
+        notify('已复制' + label + '，不含密钥');
+      } catch (error) {
+        if (navigator.clipboard && error.name !== 'NotAllowedError') throw error;
+        $('setupPreview').open = true;
+        $(target).scrollIntoView({ block: 'center' });
+        window.getSelection().selectAllChildren($(target));
+        notify('浏览器未允许自动复制，请手动复制选中的内容');
+      }
+    });
+  }
+}
+
 function profile(app) {
+  setup(app);
   const settings = $('settings');
   $('profileName').textContent = appName(app);
   $('profileState').textContent = states[app.state];
@@ -433,8 +462,6 @@ panel.oncancel = event => {
   if (!$('close').disabled) closePanel();
 };
 
-$('http').value = location.origin;
-$('mcp').value = location.origin + '/mcp';
 $('logout').onclick = lock;
 click($('copyCommand'), async () => {
   await navigator.clipboard.writeText(document.querySelector('.command code').textContent);

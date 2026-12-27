@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { once } from 'node:events';
 import { newKey, start } from './support.js';
+import { connectionConfig } from '../web/connection.js';
 
 // 仅用 Codex 本身的 MCP 客户端。临时配置、临时线程，不发送模型请求。
 test('Codex App Server 发现并调用 post / read', { timeout: 45000 }, async t => {
@@ -22,14 +23,11 @@ test('Codex App Server 发现并调用 post / read', { timeout: 45000 }, async t
   const { data: app } = await api(token, '/pair', { name: 'Codex 测试' });
   await api(owner, '/admin/apps/' + app.id, { action: 'approve', access: 'both' });
   const home = mkdtempSync(join(tmpdir(), 'commons-codex-'));
-  writeFileSync(join(home, 'config.toml'), `
-[mcp_servers.commons]
-url = "${url}/mcp"
-bearer_token_env_var = "COMMONS_TOKEN"
-`);
+  const config = connectionConfig({ ...app, access: 'both', state: 'active' }, url);
+  writeFileSync(join(home, 'config.toml'), config.mcp);
   const child = spawn('codex', ['app-server', '--stdio'], {
     cwd: tmpdir(), windowsHide: true,
-    env: { ...process.env, CODEX_HOME: home, COMMONS_TOKEN: token },
+    env: { ...process.env, CODEX_HOME: home, [config.variable]: token },
   });
   const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
   let id = 0;
@@ -52,7 +50,7 @@ bearer_token_env_var = "COMMONS_TOKEN"
       await exited;
     }
     clearTimeout(timer);
-    await rm(home, { recursive: true, force: true, maxRetries: 8 });
+    await rm(home, { recursive: true, force: true, maxRetries: 15 });
   });
   await once(child, 'spawn');
   await request('initialize', {
@@ -61,7 +59,7 @@ bearer_token_env_var = "COMMONS_TOKEN"
   });
   child.stdin.write('{"method":"initialized","params":{}}\n');
   const { thread } = await request('thread/start', { ephemeral: true, cwd: tmpdir() });
-  const scope = { threadId: thread.id, server: 'commons' };
+  const scope = { threadId: thread.id, server: config.server };
   const status = await request('mcpServerStatus/list', { threadId: thread.id, serverName: scope.server });
   assert.deepEqual(Object.keys(status.data[0]?.tools ?? {}).sort(), ['post', 'read']);
   const call = (tool, args) => request('mcpServer/tool/call', { ...scope, tool, arguments: args });

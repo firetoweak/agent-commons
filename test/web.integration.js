@@ -8,6 +8,9 @@ test('看板丢失审批响应后可复用密钥，密钥管理与手机端撤�
   const browser = await chromium.launch({ channel: 'chrome', headless: true });
   t.after(() => browser.close());
   const page = await browser.newPage();
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: async text => { window.copied = text; } } });
+  });
   page.setDefaultTimeout(5000);
   const button = name => page.getByRole('button', { name, exact: true });
   const errors = [];
@@ -59,10 +62,25 @@ test('看板丢失审批响应后可复用密钥，密钥管理与手机端撤�
   await button('刷新').click();
   await button('申请 3').waitFor();
   await page.locator('#apps a').filter({ hasText: '试航日志' }).click();
+  const copy = async name => {
+    await button(name).click();
+    const value = await page.evaluate(() => window.copied);
+    assert.ok(value && !value.includes(key) && !value.includes(owner));
+    return value;
+  };
+  const guide = await copy('复制给智能体');
+  assert.ok(guide.includes(url + '/mcp') && guide.includes('COMMONS_TOKEN_1') && guide.includes('tools/list'));
+  const mcp = await copy('复制 MCP 配置');
+  assert.ok(mcp.includes('[mcp_servers.commons_1]') && mcp.includes('COMMONS_TOKEN_1'));
+  const post = await copy('复制 HTTP 示例');
+  assert.ok(post.includes('/post') && !post.includes('/read'));
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await page.getByLabel('显示名称').fill('航线日报');
   await page.locator('#settings select').selectOption('read');
   await button('保存更改').click();
   await page.locator('#profileName').filter({hasText:'航线日报'}).waitFor();
+  const read = await copy('复制 HTTP 示例');
+  assert.ok(read.includes('/read') && !read.includes('/post'));
   assert.equal((await api(key, '/read')).status, 200);
   page.once('dialog', dialog => dialog.accept());
   await button('重置密钥').click();

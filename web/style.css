@@ -88,8 +88,12 @@ nav a:hover, nav a.selected { color: var(--accent); background: #dceee6; text-de
 .empty { text-align: center; padding: 70px 20px; border-block: 1px solid var(--line); }
 .empty p { margin: 12px auto; }
 #more { width: 100%; }
-.endpoints { max-width: 480px; color: var(--accent); font-size: .92rem; }
-.endpoints label { margin-top: 12px; }
+#setup { display: grid; gap: 10px; margin: 0 0 24px; }
+#setup .row { flex-wrap: wrap; margin: 4px 0; }
+#setup summary { color: var(--accent); font-size: .9rem; }
+#setup h3 { font-size: .9rem; margin: 16px 0 6px; }
+#setup pre { padding: 14px; background: white; border: 1px solid var(--line); border-radius: 8px; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: .86rem/1.7 Consolas, monospace; }
+#setup > * { min-width: 0; }
 section > div > table { width: 100%; border-spacing: 0; table-layout: fixed; background: white; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; font-size: .89rem; }
 th, td { padding: 13px 16px; text-align: left; overflow-wrap: anywhere; }
 th { padding-block: 12px; color: var(--muted); font-size: .82rem; background: #edf2ee; }
