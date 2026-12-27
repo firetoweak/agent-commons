@@ -49,7 +49,7 @@
     </nav>
     <section id="trash" hidden>
       <div class="heading"><h1>回收站</h1><button id="reloadTrash">刷新</button></div>
-      <p>已解除的应用和已拒绝的申请保留在这里。旧密钥已失效，重新接入需再次授权。</p>
+      <p>已解除的应用和已拒绝的申请保留在这里。原连接已失效，重新接入需再次授权。</p>
       <div id="archives"></div>
     </section>
     <section id="timeline" aria-labelledby="historyTitle">
@@ -109,14 +109,9 @@
         <h2 id="setupHeading">接入配置</h2>
         <div class="row"><button class="primary" id="copyGuide">复制给智能体</button>
           <span id="setupHint"></span></div>
-        <p>直接粘贴给本机可信的智能体。说明中已包含长期密钥，可重复使用。</p>
+        <p>直接粘贴给本机可信的智能体。配置可重复使用。</p>
         <details id="setupPreview">
-          <summary>手动配置与应用密钥</summary>
-          <div class="row">
-            <button id="toggleKey" aria-controls="visibleKey" aria-expanded="false">查看密钥</button>
-            <button id="copyKey">复制密钥</button>
-          </div>
-          <code id="visibleKey" hidden></code>
+          <summary>手动配置 MCP 或 HTTP</summary>
           <div class="row">
             <button id="copyMcp">复制 MCP 配置</button>
             <button id="copyHttp">复制 HTTP 示例</button>
