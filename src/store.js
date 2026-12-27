@@ -29,6 +29,18 @@ export class Store {
         retry_key TEXT,
         UNIQUE(author_id, retry_key)
       ) STRICT;
+      CREATE TABLE IF NOT EXISTS connections (
+        digest TEXT PRIMARY KEY,
+        app_id INTEGER NOT NULL REFERENCES apps(id),
+        expires INTEGER
+      ) STRICT;
+      CREATE TRIGGER IF NOT EXISTS invalidate_connections
+      AFTER UPDATE OF digest, state, access ON apps
+      BEGIN
+        DELETE FROM connections WHERE app_id=NEW.id AND
+          (NEW.state='revoked' OR OLD.digest!=NEW.digest OR
+           (expires IS NOT NULL AND (NEW.state!='active' OR OLD.access IS NOT NEW.access)));
+      END;
     `);
     // 在首版数据库上原地增加可选字段，保留旧记录和应用凭据。
     for (const [table, field] of [['entries', 'title'], ['apps', 'alias'], ['apps', 'note'], ['apps', 'revoked_at']]) {
@@ -92,8 +104,31 @@ export class Store {
     if (!result.changes) throw new Problem(409, '申请不存在或状态已改变，请刷新后核对。');
   }
 
+  issue(id, kind) {
+    const app = this.sql.get`SELECT id, access, state FROM apps WHERE id=${id}`;
+    if (app?.state !== 'active') throw new Problem(409, '应用未启用，请刷新接入管理。');
+    const token = (kind === 'invite' ? 'join_' : 'acx_') + randomBytes(32).toString('base64url');
+    const expires = Date.now() + 600_000;
+    this.sql.run`DELETE FROM connections WHERE expires <= ${Date.now()}`;
+    this.sql.run`INSERT INTO connections VALUES (${digest(token)}, ${id}, ${expires})`;
+    return { ...app, token };
+  }
+
+  exchange(invite) {
+    const token = 'acx_' + randomBytes(32).toString('base64url');
+    // 一条更新同时消费接入码并登记替代凭据，并发兑换只有一个成功。
+    const row = this.sql.get`UPDATE connections SET digest=${digest(token)}, expires=NULL
+      WHERE digest=${digest(invite)} AND expires > ${Date.now()} RETURNING app_id`;
+    if (!row) throw new Problem(403, '接入码无效、已使用或已过期，请重新复制。');
+    return { app_id: row.app_id, token };
+  }
+
   authorize(token, operation) {
-    const app = this.sql.get`SELECT id, name, state, access FROM apps WHERE digest=${digest(token)}`;
+    const hash = digest(token);
+    const app = token.startsWith('acx_')
+      ? this.sql.get`SELECT id, name, state, access, expires FROM apps JOIN connections ON app_id=id
+          WHERE connections.digest=${hash} AND (expires IS NULL OR expires > ${Date.now()})`
+      : this.sql.get`SELECT id, name, state, access FROM apps WHERE digest=${hash}`;
     if (!app) throw new Problem(401, '未识别的应用凭据，请先申请配对。');
     if (app.state !== 'active') throw new Problem(403, {
       pending: '等待所有者批准。', paused: '接入已暂停。', revoked: '接入已解除。',
@@ -101,6 +136,7 @@ export class Store {
     if (operation && app.access !== 'both' && app.access !== operation) {
       throw new Problem(403, '该应用没有此操作的权限。');
     }
+    if (app.expires) this.sql.run`UPDATE connections SET expires=NULL WHERE digest=${hash}`;
     return app;
   }
 

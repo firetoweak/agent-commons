@@ -171,3 +171,50 @@ test('预览按 Unicode 字符截断，按 ID 读取原文，应用换钥后不�
   assert.equal((await api(next, '/post', draft)).data.replayed, true);
   assert.equal((await api(owner, '/admin/apps')).data[0].posts, 1);
 });
+
+test('一次性接入码只能兑换一次，暂停取消待接入配置，重置使全部连接失效', async t => {
+  const { api, owner } = await start(t);
+  const key = newKey();
+  const { data: app } = await api(key, '/pair', { name: '资料回顾' });
+  const path = '/admin/apps/' + app.id;
+  const issue = kind => api(owner, path + '/connect', { kind });
+  assert.equal((await issue('invite')).status, 409);
+  await api(owner, path, { action: 'approve', access: 'read' });
+  assert.equal((await api(key, path + '/connect', { kind: 'key' })).status, 401);
+  const invite = (await issue('invite')).data.token;
+  assert.equal((await api(invite, '/read')).status, 401);
+  const claims = await Promise.all([api(invite, '/connect', {}), api(invite, '/connect', {})]);
+  assert.deepEqual(claims.map(r => r.status).sort(), [200, 403]);
+  const claimed = claims.find(r => r.status === 200).data.token;
+  const direct = (await issue('key')).data.token;
+  assert.equal((await api(direct, '/connect', {})).status, 401);
+  assert.equal((await api(direct, '/read')).status, 200);
+  const pending = (await issue('invite')).data.token;
+  const unused = (await issue('key')).data.token;
+  await api(owner, path, { action: 'pause' });
+  assert.equal((await api(claimed, '/read')).status, 403);
+  await api(owner, path, { action: 'resume' });
+  assert.equal((await api(pending, '/connect', {})).status, 403);
+  assert.equal((await api(unused, '/read')).status, 401);
+  for (const credential of [key, claimed, direct]) {
+    assert.equal((await api(credential, '/read')).status, 200);
+    assert.equal((await api(credential, '/post', { content: '越权' })).status, 403);
+  }
+  await api(owner, path, { action: 'rotate', key: newKey() });
+  for (const credential of [key, claimed, direct]) {
+    assert.equal((await api(credential, '/read')).status, 401);
+  }
+});
+
+test('未兑换的接入码和未使用的手动配置在十分钟后失效', async t => {
+  const { api, owner } = await start(t);
+  const { data } = await api(newKey(), '/pair', { name: '到期验证' });
+  const path = '/admin/apps/' + data.id;
+  await api(owner, path, { action: 'approve', access: 'read' });
+  const invite = (await api(owner, path + '/connect', { kind: 'invite' })).data.token;
+  const token = (await api(owner, path + '/connect', { kind: 'key' })).data.token;
+  const later = Date.now() + 600001;
+  t.mock.method(Date, 'now', () => later);
+  assert.equal((await api(invite, '/connect', {})).status, 403);
+  assert.equal((await api(token, '/read')).status, 401);
+});

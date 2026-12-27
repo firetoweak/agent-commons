@@ -4,7 +4,7 @@ import { chromium } from 'playwright-core';
 import { start, newKey } from './support.js';
 
 test('看板丢失审批响应后可复用密钥，密钥管理与手机端撤销生效', async t => {
-  const { url, api, owner } = await start(t);
+  const { url, api, owner, connect } = await start(t);
   const browser = await chromium.launch({ channel: 'chrome', headless: true });
   t.after(() => browser.close());
   const page = await browser.newPage();
@@ -63,15 +63,25 @@ test('看板丢失审批响应后可复用密钥，密钥管理与手机端撤�
   await button('申请 3').waitFor();
   await page.locator('#apps a').filter({ hasText: '试航日志' }).click();
   const copy = async name => {
+    await page.evaluate(() => { window.copied = ''; });
     await button(name).click();
+    await page.waitForFunction(() => !!window.copied);
     const value = await page.evaluate(() => window.copied);
     assert.ok(value && !value.includes(key) && !value.includes(owner));
     return value;
   };
   const guide = await copy('复制给智能体');
-  assert.ok(guide.includes(url + '/mcp') && guide.includes('COMMONS_TOKEN_1') && guide.includes('tools/list'));
+  assert.ok(guide.includes(url + '/mcp') && guide.includes('join_') && guide.includes('tools/list'));
+  const invite = guide.match(/join_[\w-]{43}/)?.[0];
+  const result = await api(invite, '/connect', {});
+  assert.equal(result.status, 200);
+  assert.equal(result.data.app_id, 1);
+  assert.equal((await api(invite, '/connect', {})).status, 403);
+  const client = await connect(result.data.token);
+  assert.deepEqual((await client.listTools()).tools.map(t => t.name), ['post']);
+  await page.locator('#setupPreview summary').click();
   const mcp = await copy('复制 MCP 配置');
-  assert.ok(mcp.includes('[mcp_servers.commons_1]') && mcp.includes('COMMONS_TOKEN_1'));
+  assert.ok(mcp.includes('[mcp_servers.commons_1]') && mcp.includes('Bearer acx_'));
   const post = await copy('复制 HTTP 示例');
   assert.ok(post.includes('/post') && !post.includes('/read'));
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
@@ -79,6 +89,7 @@ test('看板丢失审批响应后可复用密钥，密钥管理与手机端撤�
   await page.locator('#settings select').selectOption('read');
   await button('保存更改').click();
   await page.locator('#profileName').filter({hasText:'航线日报'}).waitFor();
+  await page.locator('#setupPreview summary').click();
   const read = await copy('复制 HTTP 示例');
   assert.ok(read.includes('/read') && !read.includes('/post'));
   assert.equal((await api(key, '/read')).status, 200);
@@ -90,6 +101,7 @@ test('看板丢失审批响应后可复用密钥，密钥管理与手机端撤�
   assert.ok(rotated && rotated !== key);
   assert.equal((await api(rotated, '/read')).status, 200);
   assert.equal((await api(key, '/read')).status, 401);
+  assert.equal((await api(result.data.token, '/read')).status, 401);
   await page.keyboard.press('Escape');
   assert.ok(!(await revealed.textContent()));
   page.once('dialog', dialog => dialog.accept());

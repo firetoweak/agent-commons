@@ -23,11 +23,12 @@ test('Codex App Server 发现并调用 post / read', { timeout: 45000 }, async t
   const { data: app } = await api(token, '/pair', { name: 'Codex 测试' });
   await api(owner, '/admin/apps/' + app.id, { action: 'approve', access: 'both' });
   const home = mkdtempSync(join(tmpdir(), 'commons-codex-'));
-  const config = connectionConfig({ ...app, access: 'both', state: 'active' }, url);
-  writeFileSync(join(home, 'config.toml'), config.mcp);
+  const issued = await api(owner, '/admin/apps/' + app.id + '/connect', { kind: 'key' });
+  const config = connectionConfig(issued.data, url);
+  writeFileSync(join(home, 'config.toml'), config.mcp, { mode: 0o600 });
   const child = spawn('codex', ['app-server', '--stdio'], {
     cwd: tmpdir(), windowsHide: true,
-    env: { ...process.env, CODEX_HOME: home, [config.variable]: token },
+    env: { ...process.env, CODEX_HOME: home },
   });
   const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
   let id = 0;

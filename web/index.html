@@ -107,19 +107,18 @@
       <div id="facts"></div>
       <section id="setup" aria-labelledby="setupHeading">
         <h2 id="setupHeading">接入配置</h2>
-        <p id="setupHint"></p>
-        <div class="row">
-          <button class="primary" id="copyGuide">复制给智能体</button>
-          <button id="copyMcp">复制 MCP 配置</button>
-          <button id="copyHttp">复制 HTTP 示例</button>
-        </div>
-        <p>复制内容不含密钥。请将此应用的密钥单独设置为环境变量 <code id="envName"></code>。</p>
+        <div class="row"><button class="primary" id="copyGuide">复制给智能体</button>
+          <span id="setupHint"></span></div>
+        <p>粘贴给这台电脑上可信的智能体即可。接入码 10 分钟内有效，只能使用一次。</p>
         <details id="setupPreview">
-          <summary>查看接入说明和示例</summary>
-          <h3>智能体接入说明</h3><pre id="guide"></pre>
-          <h3>Codex MCP 配置 · TOML</h3><pre id="mcpConfig"></pre>
-          <h3>HTTP 调用 · PowerShell 7</h3><pre id="httpExample"></pre>
+          <summary>手动配置 MCP 或 HTTP</summary>
+          <p>已包含独立密钥，请在 10 分钟内首次连接。只粘贴到可信的私有配置中，勿发到聊天或提交到仓库。</p>
+          <div class="row">
+            <button id="copyMcp">复制 MCP 配置</button>
+            <button id="copyHttp">复制 HTTP 示例</button>
+          </div>
         </details>
+        <textarea id="manualCopy" rows="4" aria-label="手动复制接入内容" readonly hidden></textarea>
       </section>
       <form id="settings">
         <label>显示名称<input name="alias" maxlength="60"></label>

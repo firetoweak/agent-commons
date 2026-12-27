@@ -6,7 +6,7 @@ import { application, decision, post, read, Problem } from './contracts.js';
 import { serveMcp } from './mcp.js';
 
 function appToken(req) {
-  const token = /^Bearer (ac_[A-Za-z0-9_-]{43})$/i.exec(req.get('authorization'))?.[1];
+  const token = /^Bearer (acx?_[A-Za-z0-9_-]{43})$/.exec(req.get('authorization'))?.[1];
   if (!token) throw new Problem(401, '请提供独立的应用凭据。');
   return token;
 }
@@ -41,8 +41,15 @@ export function createApp(store, ownerKey) {
   app.use(express.urlencoded({ extended: false, limit: '512kb' }));
 
   app.post('/pair', (req, res) => {
-    const result = store.pair(appToken(req), application.parse(req.body));
+    const token = appToken(req);
+    if (!token.startsWith('ac_')) throw new Problem(403, '已授权的连接无需再次配对。');
+    const result = store.pair(token, application.parse(req.body));
     res.status(result.state === 'pending' ? 202 : 200).json(result);
+  });
+  app.post('/connect', (req, res) => {
+    const invite = /^Bearer (join_[A-Za-z0-9_-]{43})$/.exec(req.get('authorization'))?.[1];
+    if (!invite) throw new Problem(401, '需要一次性接入码。');
+    res.json(store.exchange(invite));
   });
   app.post('/post', (req, res) => {
     const result = store.call(appToken(req), 'post', post.parse(req.body));
@@ -68,6 +75,10 @@ export function createApp(store, ownerKey) {
     res.sendStatus(204);
   });
   app.get('/admin/entries', (req, res) => res.json(store.read(filters(req))));
+  app.post('/admin/apps/:id/connect', (req, res) => {
+    const { kind } = z.strictObject({ kind: z.enum(['invite', 'key']) }).parse(req.body);
+    res.json(store.issue(z.coerce.number().int().positive().parse(req.params.id), kind));
+  });
   app.get('/markdown.js', (req, res) => res.sendFile(fileURLToPath(
     new URL('../node_modules/markdown-it/dist/browser/markdown-it.umd.min.js', import.meta.url))));
   app.use(express.static(fileURLToPath(new URL('../web/', import.meta.url)), { etag: false }));

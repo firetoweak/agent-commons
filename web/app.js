@@ -152,25 +152,38 @@ function renderTrash(archives) {
 }
 
 function setup(app) {
-  const config = connectionConfig(app, location.origin);
-  $('setupHint').textContent = config.hint;
-  $('envName').textContent = config.variable;
+  const paused = app.state === 'paused';
+  const permission = { post: '仅发布', read: '读取全部经历', both: '发布并读取全部经历' };
+  $('setupHint').textContent = paused ? '请先恢复接入' : permission[app.access];
   $('setupPreview').open = false;
-  for (const [id, target, text, label] of [
-    ['copyGuide', 'guide', config.guide, '智能体接入说明'],
-    ['copyMcp', 'mcpConfig', config.mcp, 'Codex MCP 配置'],
-    ['copyHttp', 'httpExample', config.http, 'PowerShell 示例'],
+  const fallback = $('manualCopy');
+  const clear = () => { fallback.hidden = true; fallback.value = ''; };
+  clear();
+  fallback.onblur = clear;
+  for (const [id, format, label] of [
+    ['copyGuide', 'guide', '一次性接入说明'],
+    ['copyMcp', 'mcp', '含密钥的 Codex TOML 配置'],
+    ['copyHttp', 'http', '含密钥的 PowerShell 示例'],
   ]) {
-    $(target).textContent = text;
-    click($(id), async () => {
+    const button = $(id);
+    button.disabled = paused;
+    click(button, async () => {
+      clear();
+      const kind = format === 'guide' ? 'invite' : 'key';
+      const issued = await api('/admin/apps/' + app.id + '/connect', { kind });
+      if (location.hash !== '#apps/' + app.id || issued.access !== app.access) {
+        throw new Error('应用或权限已更改，请刷新后再复制。');
+      }
+      const text = connectionConfig(issued, location.origin)[format];
       try {
         await navigator.clipboard.writeText(text);
-        notify('已复制' + label + '，不含密钥');
+        notify('已复制' + label + '，请在 10 分钟内使用');
       } catch (error) {
         if (navigator.clipboard && error.name !== 'NotAllowedError') throw error;
-        $('setupPreview').open = true;
-        $(target).scrollIntoView({ block: 'center' });
-        window.getSelection().selectAllChildren($(target));
+        fallback.value = text;
+        fallback.hidden = false;
+        fallback.focus();
+        fallback.select();
         notify('浏览器未允许自动复制，请手动复制选中的内容');
       }
     });
@@ -207,7 +220,7 @@ function profile(app) {
   const paused = app.state === 'paused';
   add(paused ? '恢复接入' : '暂停接入', () => update({ action: paused ? 'resume' : 'pause' }));
   add('重置密钥', async () => {
-    if (!confirm('重置后旧密钥立即失效。请将新密钥配置到此应用。')) return;
+    if (!confirm('重置后该应用的所有旧密钥和接入码立即失效。请将新密钥配置到此应用。')) return;
     const key = newKey();
     await api('/admin/apps/' + app.id, { action: 'rotate', key });
     $('details').replaceChildren();

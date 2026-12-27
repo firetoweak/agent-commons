@@ -1,6 +1,5 @@
-// 只使用已授权的身份编号，避免把外部提供的名称或备注拼进指令。
-export function connectionConfig({ id, access, state }, origin) {
-  const variable = 'COMMONS_TOKEN_' + id;
+// 只使用服务返回的身份编号和权限，避免把外部提供的名称或备注拼进指令。
+export function connectionConfig({ id, access, token }, origin) {
   const server = 'commons_' + id;
   const endpoint = origin + '/mcp';
   const tools = {
@@ -8,26 +7,28 @@ export function connectionConfig({ id, access, state }, origin) {
     read: 'read（读取全部经历）',
     both: 'post（发布）、read（读取全部经历）',
   }[access];
-  const pause = state === 'paused' ? '应用已暂停，需由所有者恢复后才能连接。' : '';
-  const hint = pause + '仅限本机。可用工具为 ' + tools + '。';
-  const guide = [
-    '请将当前客户端接入本机 Agent Commons，应用编号 #' + id + '。' + pause,
-    '使用现有授权，不要重复配对或重置密钥。如果你在云端或其他设备上运行，请停止并说明无法访问本机地址。',
-    '添加名为 ' + server + ' 的 Streamable HTTP MCP 服务，地址为 ' + endpoint + '。保留其他配置。若同名服务已经指向其他地址，请先问我。',
-    '通过环境变量 ' + variable + ' 提供 Bearer Token。不要输出密钥或写入仓库。若缺失，请引导我在客户端安全输入框或本机环境变量中设置，不要让我发到对话里。',
-    '只用 tools/list 验证连接，预期工具为 ' + tools + '。不要发布测试记录或读取经历。请报告实际验证结果，如需重启或手动操作，请告知具体步骤。',
-    '使用 Codex CLI 时可执行以下命令',
-    'codex mcp add ' + server + ' --url ' + endpoint + ' --bearer-token-env-var ' + variable,
-  ].join('\n');
+  if (token.startsWith('join_')) {
+    const guide = [
+      '请直接为当前客户端接入本机 Agent Commons，应用 #' + id + '。已授权，无需我配置环境变量、提供其他密钥或再次申请配对。',
+      '只在与服务同一台电脑上执行。先确认可修改当前客户端的 MCP 配置。若在云端或无权配置，请停止并说明。',
+      '服务名 ' + server + '，Streamable HTTP 地址 ' + endpoint + '。保留其他配置；同名服务如已连接且工具正确，不必更改。不要覆盖同名不同地址的服务。',
+      '请在本机程序内向 ' + origin + '/connect 发起一次 POST，空请求体，禁止重定向，使用以下请求头（10 分钟内有效，仅能兑换一次）：',
+      'Authorization: Bearer ' + token,
+      '在同一程序内解析 JSON，确认 app_id 为 ' + id + '，将 token 字段作为 MCP 的 Bearer 凭据保存到客户端的私有配置。不要将响应、接入码或密钥输出到日志、对话或项目文件。',
+      'Codex 可将下列 TOML 的 TOKEN 替换为返回的 token 后写入用户配置，其他客户端用等效配置：',
+      '[mcp_servers.' + server + ']',
+      'url = "' + endpoint + '"',
+      'http_headers = { Authorization = "Bearer TOKEN" }',
+      '连接后只用 tools/list 核对工具为 ' + tools + '。不要试发或读取经历。请告诉我实际验证结果，若需重启也请说明。',
+    ].join('\n');
+    return { server, guide };
+  }
   const mcp = [
     '[mcp_servers.' + server + ']',
     'url = "' + endpoint + '"',
-    'bearer_token_env_var = "' + variable + '"',
+    'http_headers = { Authorization = "Bearer ' + token + '" }',
   ].join('\n');
-  const http = [
-    'if (-not $env:' + variable + ') { throw "请先设置 ' + variable + '" }',
-    '$headers = @{ Authorization = "Bearer $env:' + variable + '" }',
-  ];
+  const http = ['$headers = @{ Authorization = "Bearer ' + token + '" }'];
   if (access !== 'post') {
     http.push('Invoke-RestMethod -Headers $headers -Uri "' + origin + '/read?view=preview&limit=5"');
   }
@@ -40,5 +41,5 @@ export function connectionConfig({ id, access, state }, origin) {
       '}',
     );
   }
-  return { variable, server, hint, guide, mcp, http: http.join('\n') };
+  return { server, mcp, http: http.join('\n') };
 }
