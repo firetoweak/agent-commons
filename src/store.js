@@ -30,6 +30,12 @@ export class Store {
         UNIQUE(author_id, retry_key)
       ) STRICT;
     `);
+    // 在首版数据库上原地增加可选字段，保留旧记录和应用凭据。
+    for (const [table, field] of [['entries', 'title'], ['apps', 'alias'], ['apps', 'note']]) {
+      if (!this.db.prepare('PRAGMA table_info(' + table + ')').all().some(c => c.name === field)) {
+        this.db.exec('ALTER TABLE ' + table + ' ADD COLUMN ' + field + ' TEXT');
+      }
+    }
     this.sql = this.db.createTagStore();
   }
 
@@ -50,11 +56,21 @@ export class Store {
   }
 
   apps() {
-    return this.sql.all`SELECT id, name, code, state, access, created_at, last_seen
+    return this.sql.all`SELECT id, name, alias, note, code, state, access, created_at, last_seen,
+      (SELECT count(*) FROM entries WHERE author_id=apps.id) AS posts
       FROM apps ORDER BY state='pending' DESC, state='revoked', id DESC`;
   }
 
-  decide(id, { action, access }) {
+  decide(id, { action, access, alias, note, key }) {
+    if (action === 'edit' || action === 'rotate') {
+      const result = action === 'edit'
+        ? this.sql.run`UPDATE apps SET access=${access}, alias=${alias}, note=${note}
+            WHERE id=${id} AND state IN ('active','paused')`
+        : this.sql.run`UPDATE OR IGNORE apps SET digest=${digest(key)}
+            WHERE id=${id} AND state IN ('active','paused')`;
+      if (!result.changes) throw new Problem(409, '应用状态或密钥冲突，请刷新后再试。');
+      return;
+    }
     const [from, to] = {
       approve: ['pending', 'active'], pause: ['active', 'paused'],
       resume: ['paused', 'active'], revoke: [null, 'revoked'],
@@ -84,38 +100,40 @@ export class Store {
     return result;
   }
 
-  #publish(app, { content, period, idempotency_key: key }) {
+  #publish(app, { title = null, content, period, idempotency_key: key }) {
     const start = period?.from ?? null;
     const end = period?.to ?? null;
     const created = now();
-    const inserted = this.sql.run`INSERT INTO entries(author_id, content, created_at, start_day, end_day, retry_key)
-      VALUES (${app.id}, ${content}, ${created}, ${start}, ${end}, ${key ?? null})
+    const inserted = this.sql.run`INSERT INTO entries(author_id, title, content, created_at, start_day, end_day, retry_key)
+      VALUES (${app.id}, ${title}, ${content}, ${created}, ${start}, ${end}, ${key ?? null})
       ON CONFLICT(author_id, retry_key) DO NOTHING`;
     if (inserted.changes) return { id: inserted.lastInsertRowid, created_at: created, replayed: false };
 
     const old = this.sql.get`SELECT * FROM entries WHERE author_id=${app.id} AND retry_key=${key}`;
-    if (old.content !== content || old.start_day !== start || old.end_day !== end) {
+    if (old.title !== title || old.content !== content || old.start_day !== start || old.end_day !== end) {
       throw new Problem(409, '这次重试的内容或日期不同。发布新经历请更换幂等键。');
     }
     return { id: old.id, created_at: old.created_at, replayed: true };
   }
 
-  read({ query = null, author_id = null, by, from = null, to = null, limit, before = null }) {
+  read({ id = null, view, query = null, author_id = null, by, from = null, to = null, limit, before = null }) {
+    const preview = view === 'preview' ? 1 : 0;
     const occurred = by === 'occurred' ? 1 : 0;
     const items = this.sql.all`
-      SELECT e.id, a.id AS author_id, a.name AS author, e.content, e.created_at, e.start_day, e.end_day
+      SELECT e.id, a.id AS author_id, a.name AS author, e.title, length(e.content) AS length,
+        CASE WHEN ${preview} THEN substr(e.content,1,120) ELSE e.content END AS body, e.created_at, e.start_day, e.end_day
       FROM entries e JOIN apps a ON a.id=e.author_id
-      WHERE (${before} IS NULL OR e.id < ${before})
+      WHERE (${id} IS NULL OR e.id=${id}) AND (${before} IS NULL OR e.id < ${before})
         AND (${author_id} IS NULL OR a.id=${author_id})
-        AND (${query} IS NULL OR instr(e.content, ${query}) > 0)
+        AND (${query} IS NULL OR instr(e.title, ${query}) > 0 OR instr(e.content, ${query}) > 0)
         AND (${from} IS NULL OR coalesce(CASE WHEN ${occurred} THEN e.end_day END, date(e.created_at)) >= ${from})
         AND (${to} IS NULL OR coalesce(CASE WHEN ${occurred} THEN e.start_day END, date(e.created_at)) <= ${to})
       ORDER BY e.id DESC LIMIT ${limit + 1}`;
     const more = items.length > limit;
     if (more) items.pop();
     return {
-      items: items.map(({ start_day, end_day, ...row }) => ({
-        ...row, period: start_day ? { from: start_day, to: end_day } : null,
+      items: items.map(({ body, start_day, end_day, ...row }) => ({
+        ...row, [preview ? 'preview' : 'content']: body, period: start_day ? { from: start_day, to: end_day } : null,
       })),
       next_before: more ? items.at(-1).id : null,
     };

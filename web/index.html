@@ -6,6 +6,7 @@
   <title>Agent Commons · 个人经历</title>
   <link rel="stylesheet" href="/style.css">
   <link rel="icon" href="/mark.svg">
+  <script src="/markdown.js"></script>
   <script type="module" src="/app.js"></script>
 </head>
 <body>
@@ -40,10 +41,14 @@
     <p class="hint">此标签页会记住登录状态，离开时可锁定看板。</p>
   </main>
 
-  <main id="board" class="wrap" hidden>
+  <main id="board" hidden>
+    <nav aria-label="管理页面">
+      <a href="#entries" id="entryNav"><svg viewBox="0 0 24 24"><path d="M4 4h6l2 3h8v13H4zM4 10h16"/></svg>经历管理</a>
+      <a href="#apps" id="appNav"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>接入管理<span id="pending"></span></a>
+    </nav>
     <section id="timeline" aria-labelledby="historyTitle">
       <div class="heading">
-        <h1 id="historyTitle">经历时间线</h1>
+        <h1 id="historyTitle">经历管理</h1>
         <button id="refresh" class="link">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-1.7 6M20 4v7h-7"/></svg>
           刷新
@@ -51,7 +56,7 @@
       </div>
       <form id="search">
         <div class="row">
-          <input name="query" aria-label="搜索正文" type="search" placeholder="搜索经历正文" maxlength="200">
+          <input name="query" aria-label="搜索标题或正文" type="search" placeholder="搜索标题或正文" maxlength="200">
           <button type="button" id="filter" aria-expanded="false" aria-controls="criteria">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h5m4 0h9M3 16h10m4 0h4"/><circle cx="10" cy="8" r="2"/><circle cx="15" cy="16" r="2"/></svg>
             筛选
@@ -67,26 +72,45 @@
       </form>
       <div class="row" id="applied" hidden><span id="summary"></span><button class="link" id="clear">清除筛选</button></div>
       <div id="entries"></div>
-      <button id="more" hidden>更早的经历</button>
+      <button id="more" hidden>加载更多记录</button>
     </section>
-
-    <aside id="connections" aria-labelledby="appsTitle">
+    <section id="connections" hidden>
       <div class="heading">
-        <h2 id="appsTitle">接入管理 <span id="appCount"></span></h2>
-        <button id="create" class="primary">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg>
-          接入应用
-        </button>
+        <h1>接入管理</h1>
+        <div class="row"><button id="reloadApps">刷新</button><button id="create" class="primary">接入应用</button></div>
+      </div>
+      <div class="row tools">
+        <input type="search" id="findApp" placeholder="搜索应用名称或备注" aria-label="搜索应用">
+        <select id="status" aria-label="接入状态">
+          <option value="">全部状态</option><option value="pending">待批准</option>
+          <option value="active">已接入</option><option value="paused">已暂停</option><option value="revoked">已解除</option>
+        </select>
       </div>
       <div id="apps"></div>
-      <button id="expandApps" class="link" aria-expanded="false" aria-controls="apps" hidden></button>
-      <details class="endpoints">
-        <summary>连接地址</summary>
-        <p>本机脚本使用 HTTP，智能体可连接 MCP。两者都使用应用密钥。</p>
+      <details class="endpoints"><summary>查看连接地址</summary>
         <label>HTTP<input id="http" readonly></label>
         <label>Streamable HTTP MCP<input id="mcp" readonly></label>
       </details>
-    </aside>
+    </section>
+    <section id="record" hidden>
+      <button id="back" class="link">返回经历列表</button>
+      <h1 id="recordTitle"></h1>
+      <p id="recordMeta"></p>
+      <div class="row"><button id="formatted">阅读</button><button id="original">原文</button><button id="copyText" class="link">复制原文</button></div>
+      <article id="body"></article>
+    </section>
+    <section id="profile" hidden>
+      <a href="#apps">返回接入管理</a>
+      <div class="heading"><h1 id="profileName"></h1><span id="profileState"></span></div>
+      <div id="facts"></div>
+      <form id="settings">
+        <label>显示名称<input name="alias" maxlength="60"></label>
+        <label>访问权限<select name="access"></select></label>
+        <label>备注<textarea name="note" rows="2" maxlength="500"></textarea></label>
+        <button class="primary">保存更改</button>
+      </form>
+      <div id="controls" class="row"></div>
+    </section>
   </main>
 
   <dialog id="panel" aria-labelledby="panelTitle">
@@ -107,8 +131,9 @@
       <label>应用密钥 · 关闭后无法再次查看<input id="secret" readonly type="password"></label>
       <button id="copyKey">复制应用密钥</button>
       <form id="trial">
+        <label>标题（选填）<input name="title" maxlength="200"></label>
         <label>试发一条经历（会保存在本机）<textarea name="content" rows="3" required maxlength="50000">【虚构示例】白帆号今日抵达青屿。</textarea></label>
-        <button class="primary">发布到时间线</button>
+        <button class="primary">发布经历</button>
         <p id="receipt" role="status"></p>
       </form>
     </div>

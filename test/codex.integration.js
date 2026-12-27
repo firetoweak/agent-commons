@@ -28,7 +28,7 @@ url = "${url}/mcp"
 bearer_token_env_var = "COMMONS_TOKEN"
 `);
   const child = spawn('codex', ['app-server', '--stdio'], {
-    cwd: home, windowsHide: true,
+    cwd: tmpdir(), windowsHide: true,
     env: { ...process.env, CODEX_HOME: home, COMMONS_TOKEN: token },
   });
   const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
@@ -60,7 +60,7 @@ bearer_token_env_var = "COMMONS_TOKEN"
     capabilities: { experimentalApi: true, requestAttestation: false },
   });
   child.stdin.write('{"method":"initialized","params":{}}\n');
-  const { thread } = await request('thread/start', { ephemeral: true, cwd: home });
+  const { thread } = await request('thread/start', { ephemeral: true, cwd: tmpdir() });
   const scope = { threadId: thread.id, server: 'commons' };
   const status = await request('mcpServerStatus/list', { threadId: thread.id, serverName: scope.server });
   assert.deepEqual(Object.keys(status.data[0]?.tools ?? {}).sort(), ['post', 'read']);

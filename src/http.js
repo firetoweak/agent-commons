@@ -13,7 +13,7 @@ function appToken(req) {
 
 function filters(req) {
   const values = { ...req.query };
-  for (const key of ['author_id', 'limit', 'before']) {
+  for (const key of ['id', 'author_id', 'limit', 'before']) {
     if (typeof values[key] === 'string' && /^\d+$/.test(values[key])) values[key] = Number(values[key]);
   }
   return read.parse(values);
@@ -66,6 +66,8 @@ export function createApp(store, ownerKey) {
     res.sendStatus(204);
   });
   app.get('/admin/entries', (req, res) => res.json(store.read(filters(req))));
+  app.get('/markdown.js', (req, res) => res.sendFile(fileURLToPath(
+    new URL('../node_modules/markdown-it/dist/browser/markdown-it.umd.min.js', import.meta.url))));
   app.use(express.static(fileURLToPath(new URL('../web/', import.meta.url)), { etag: false }));
   app.use((req, res) => res.status(404).json({ error: '地址不存在。' }));
   app.use((error, req, res, next) => {

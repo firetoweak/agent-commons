@@ -142,3 +142,32 @@ test('重启后配对、幂等键、撤销和来源保留', async t => {
     assert.deepEqual(entries.map(item => item.author_id), [id]);
   });
 });
+
+test('预览按 Unicode 字符截断，按 ID 读取原文，应用换钥后不改变历史身份', async t => {
+  const { api, owner, connect } = await start(t);
+  const key = newKey();
+  const { data: app } = await api(key, '/pair', { name: '笔记' });
+  const path = '/admin/apps/' + app.id;
+  await api(owner, path, { action: 'approve', access: 'both' });
+  const draft = { title: 'Project C', content: '🌱'.repeat(121), idempotency_key: '1' };
+  const sent = await api(key, '/post', draft);
+  assert.equal(sent.status, 201);
+  assert.equal((await api(key, '/post', { ...draft, title: '改标题' })).status, 409);
+  const client = await connect(key);
+  const page = await client.callTool({ name: 'read', arguments: { view: 'preview', query: 'Project' } });
+  const [item] = page.structuredContent.items;
+  assert.equal(item.preview, '🌱'.repeat(120));
+  assert.equal(item.length, 121);
+  assert.ok(!('content' in item));
+  const next = newKey();
+  await api(owner, path, { action: 'pause' });
+  assert.equal((await api(owner, path, { action: 'rotate', key: next })).status, 204);
+  assert.equal((await api(next, '/read')).status, 403);
+  await api(owner, path, { action: 'resume' });
+  assert.equal((await api(key, '/read')).status, 401);
+  const detail = (await api(next, '/read?id=' + item.id)).data.items[0];
+  assert.equal(detail.author_id, app.id);
+  assert.equal(detail.content, draft.content);
+  assert.equal((await api(next, '/post', draft)).data.replayed, true);
+  assert.equal((await api(owner, '/admin/apps')).data[0].posts, 1);
+});

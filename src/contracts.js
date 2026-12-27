@@ -11,12 +11,16 @@ export const application = z.strictObject({
   name: z.string().trim().min(1).max(60).regex(/^[^\p{Cc}]+$/u),
 });
 
+const access = z.enum(['post', 'read', 'both']);
 export const decision = z.discriminatedUnion('action', [
-  z.strictObject({ action: z.literal('approve'), access: z.enum(['post', 'read', 'both']) }),
+  z.strictObject({ action: z.literal('approve'), access }),
+  z.strictObject({ action: z.literal('edit'), access, alias: z.string().trim().max(60), note: z.string().trim().max(500) }),
+  z.strictObject({ action: z.literal('rotate'), key: z.string().regex(/^ac_[\w-]{43}$/) }),
   z.strictObject({ action: z.enum(['pause', 'resume', 'revoke']) }),
 ]);
 
 export const post = z.strictObject({
+  title: z.string().trim().min(1).max(200).regex(/^[^\p{Cc}]+$/u).optional().describe('可选的经历标题'),
   content: z.string().min(1).max(50000).regex(/\S/).refine(s => !s.includes('\0'))
     .describe('经历正文，保留原文。请勿发布密钥或未经授权的材料。'),
   period: z.strictObject({ from: z.iso.date(), to: z.iso.date() })
@@ -27,7 +31,9 @@ export const post = z.strictObject({
 });
 
 export const read = z.strictObject({
-  query: z.string().trim().min(1).max(200).optional().describe('正文中包含的字面文字'),
+  id: z.int().positive().optional().describe('按记录 ID 读取一条经历'),
+  view: z.enum(['preview', 'full']).default('full').describe('preview 只返回前 120 个字符及长度，full 读取全文'),
+  query: z.string().trim().min(1).max(200).optional().describe('标题或正文中包含的字面文字'),
   author_id: z.int().positive().optional().describe('只读指定来源，使用记录中的 author_id'),
   by: z.enum(['published', 'occurred']).default('published')
     .describe('按发布日（UTC）或经历日期筛选。未填写经历日期时采用发布日。'),

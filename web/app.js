@@ -2,7 +2,7 @@ const $ = id => document.getElementById(id);
 const form = $('search');
 const panel = $('panel');
 const states = { pending: '待批准', active: '已接入', paused: '已暂停', revoked: '已解除' };
-const permissions = { post: '仅发布', read: '读取全部经历', both: '发布并读取全部经历' };
+
 let owner = sessionStorage.getItem('owner');
 let filters = new URLSearchParams();
 let before = null;
@@ -68,95 +68,237 @@ function stamp(value) {
   return value.slice(0, 16).replace('T', ' ') + ' UTC';
 }
 
-function renderApps(apps) {
-  const list = $('apps');
-  list.replaceChildren();
-  $('appCount').textContent = apps.length || '';
-  $('expandApps').hidden = apps.length <= 3;
-  const expand = () => {
-    const expanded = list.classList.contains('expanded');
-    $('expandApps').textContent = expanded ? '收起列表' : '展开全部 ' + apps.length + ' 个应用';
-    $('expandApps').setAttribute('aria-expanded', String(expanded));
-  };
-  $('expandApps').onclick = () => { list.classList.toggle('expanded'); expand(); };
-  expand();
-  const select = form.elements.author_id;
-  const selected = select.value;
-  select.replaceChildren(new Option('全部应用', ''));
-  for (const app of apps) {
-    select.add(new Option(app.name + ' · #' + app.id, app.id));
-    const row = element('button', '', 'app');
-    const name = element('strong', app.name);
-    const state = element('span', states[app.state] + (app.state === 'revoked' ? ' · 查看' : ' · 管理'), app.state);
-    const activity = app.last_seen ? '上次使用 ' + stamp(app.last_seen) : '尚未读写';
-    const detail = app.state === 'pending' ? '核对码 ' + app.code : activity;
-    row.append(name, state, element('small', '来源 #' + app.id + ' · ' + detail));
-    click(row, () => manage(app));
-    list.append(row);
+let applications = [];
+const appName = app => app.alias || app.name;
+const count = value => value.toLocaleString('zh-CN');
+const table = (headings, rows) => {
+  const node = element('table');
+  const header = node.createTHead().insertRow();
+  for (const title of headings) header.append(element('th', title));
+  const body = node.createTBody();
+  for (const cells of rows) {
+    const row = body.insertRow();
+    for (const [i, value] of cells.entries()) {
+      const cell = row.insertCell();
+      cell.dataset.label = headings[i];
+      cell.append(value);
+    }
+    row.onclick = e => {
+      if (!e.target.closest('a,button') && !window.getSelection().toString()) row.querySelector('a,button').click();
+    };
   }
-  select.value = selected;
-  if (!apps.length) list.append(element('p', '还没有接入应用。脚本发来的配对申请也会显示在这里。'));
+  return node;
+};
+
+function link(text, href) {
+  const a = element('a', text);
+  a.href = href;
+  return a;
+}
+
+function empty(title, hint) {
+  const box = element('div', '', 'empty');
+  box.append(element('h2', title), element('p', hint));
+  return box;
+}
+
+function renderApps() {
+  const query = $('findApp').value.toLowerCase().trim();
+  const state = $('status').value;
+  const rows = applications.filter(a => (!state || state === a.state) &&
+    [a.name, a.alias, a.note].some(v => v?.toLowerCase().includes(query))).map(a => {
+    const name = element('div');
+    const pending = a.state === 'pending';
+    const action = pending ? element('button', appName(a), 'link') : link(appName(a), '#apps/' + a.id);
+    if (pending) click(action, () => manage(a));
+    name.append(action, element('small', pending ? '核对码 ' + a.code : '来源 #' + a.id + (a.note ? ' · ' + a.note : '')));
+    const open = pending ? element('button', '审批') : link(a.state === 'revoked' ? '查看' : '管理', '#apps/' + a.id);
+    if (pending) click(open, () => manage(a));
+    return [name, element('span', states[a.state], 'state ' + a.state),
+      a.state === 'revoked' ? '无' : ({post:'仅发布',read:'只读',both:'读写'})[a.access] || '未授权',
+      count(a.posts), a.last_seen ? stamp(a.last_seen) : '尚未读写', open];
+  });
+  $('apps').replaceChildren(rows.length ? table(['应用名称', '状态', '权限', '投递数', '最近活动', '操作'], rows)
+    : applications.length ? empty('未找到应用', '尝试其他名称或状态。')
+    : empty('还没有应用', '点击「接入应用」生成密钥，或在外部发起配对后刷新。'));
+}
+$('findApp').oninput = renderApps;
+$('status').onchange = renderApps;
+$('settings').elements.access.replaceChildren(...Array.from($('grant').elements.access.options, o => o.cloneNode(true)));
+
+function profile(app) {
+  const settings = $('settings');
+  const revoked = app.state === 'revoked';
+  $('profileName').textContent = appName(app);
+  $('profileState').textContent = states[app.state];
+  $('profileState').className = 'state ' + app.state;
+  const history = element('button', '查看投递记录（' + app.posts + '）', 'link');
+  click(history, () => {
+    clearFilters();
+    filters.set('author_id', app.id);
+    form.elements.author_id.value = app.id;
+    location.hash = 'entries';
+  });
+  $('facts').replaceChildren(element('p', '来源 #' + app.id + '　注册名称　' + app.name),
+    element('p', '申请时间　' + stamp(app.created_at)),
+    element('p', '最近活动　' + (app.last_seen ? stamp(app.last_seen) : '尚未读写')), history);
+  if (revoked) $('facts').append(element('p', '密钥已失效，历史记录仍可查看。' + (app.note || '')));
+  settings.hidden = revoked;
+  settings.elements.alias.value = app.alias ?? '';
+  settings.elements.alias.placeholder = app.name;
+  settings.elements.access.value = app.access;
+  settings.elements.note.value = app.note ?? '';
+  const update = async body => {
+    await api('/admin/apps/' + app.id, body);
+    await refresh();
+  };
+  submit(settings, async () => {
+    await update({ action: 'edit', ...Object.fromEntries(new FormData(settings)) });
+    notify('名称、备注和权限已保存');
+  });
+  $('controls').replaceChildren();
+  if (revoked) return;
+  const add = (label, task, style) => {
+    const button = element('button', label, style);
+    click(button, task);
+    $('controls').append(button);
+  };
+  const paused = app.state === 'paused';
+  add(paused ? '恢复接入' : '暂停接入', () => update({ action: paused ? 'resume' : 'pause' }));
+  add('重置密钥', async () => {
+    if (!confirm('重置后旧密钥立即失效。请将新密钥配置到此应用。')) return;
+    const key = newKey();
+    await api('/admin/apps/' + app.id, { action: 'rotate', key });
+    $('details').replaceChildren();
+    $('actions').replaceChildren();
+    showKey(appName(app), key, paused ? 'read' : app.access);
+    $('panelTitle').textContent = '新密钥 · ' + appName(app);
+    panel.showModal();
+  });
+  add('解除接入', async () => {
+    if (confirm('永久解除「' + appName(app) + '」？旧密钥将失效，历史经历保留。')) await update({ action: 'revoke' });
+  }, 'danger');
 }
 
 function renderEntry(entry) {
-  const article = element('article');
-  const meta = element('div', '', 'meta');
-  meta.append(element('strong', entry.author), element('span', '来源 #' + entry.author_id + ' · 记录 #' + entry.id),
-    element('time', stamp(entry.created_at)));
-  article.append(meta);
-  if (entry.period) article.append(element('small', '经历日期　' + entry.period.from + ' 至 ' + entry.period.to));
-  const body = element('div', entry.content, 'content');
-  article.append(body);
-  if (entry.content.length > 360 || entry.content.split('\n').length > 6) {
-    body.classList.add('short');
-    const toggle = element('button', '展开正文', 'link');
-    toggle.onclick = () => toggle.textContent = body.classList.toggle('short') ? '展开正文' : '收起正文';
-    article.append(toggle);
-  }
-  return article;
+  const cell = element('div');
+  const preview = entry.preview.trim().replace(/^#+\s+/, '');
+  const title = entry.title || preview.split('\n')[0];
+  const snippet = entry.title ? preview : preview.slice(title.length).trim();
+  cell.append(link(title || '记录 #' + entry.id, '#entries/' + entry.id));
+  if (snippet) cell.append(element('small', snippet.split('\n')[0].replace(/^#+\s+/, '')));
+  const source = applications.find(a => a.id === entry.author_id);
+  const author = element('div', source ? appName(source) : entry.author);
+  author.append(element('small', '来源 #' + entry.author_id));
+  return [cell, author, count(entry.length), stamp(entry.created_at)];
 }
 
 let revision = 0;
+let entries = [];
 async function loadEntries(append = false) {
   const current = ++revision;
   const query = new URLSearchParams(filters);
+  query.set('view', 'preview');
   if (append && before) query.set('before', before);
   const page = await api('/admin/entries?' + query);
   if (current !== revision) return;
-  const list = $('entries');
-  if (!append) list.replaceChildren();
+  entries = append ? entries.concat(page.items) : page.items;
   before = page.next_before;
   $('more').hidden = !before;
   $('applied').hidden = !filters.size;
-  $('summary').textContent = filters.size ? '当前条件　' + [...filters].map(([key, value]) => {
+  $('summary').textContent = [...filters].map(([key, value]) => {
     if (key === 'author_id') return '来源 #' + value;
     if (key === 'by') return '经历日期';
     if (key === 'from') return '从 ' + value;
     if (key === 'to') return '到 ' + value;
     return '“' + value + '”';
-  }).join(' · ') : '';
-  for (const entry of page.items) list.append(renderEntry(entry));
-  if (!list.children.length) {
-    const empty = element('div', '', 'empty');
-    empty.append(element('h2', filters.size ? '没有匹配的经历' : '第一条经历从这里开始'));
-    empty.append(element('p', filters.size ? '试着缩短关键词，或放宽日期范围。' :
-      '接入一个应用，选择「仅发布」，就能试发一条航行日志。'));
-    if (!filters.size) {
-      const add = element('button', '接入应用');
-      click(add, () => manage());
-      empty.append(add);
-    }
-    list.append(empty);
+  }).join(' · ');
+  if (entries.length) {
+    $('entries').replaceChildren(table(['标题与预览', '来源应用', '正文字符', '发布时间'], entries.map(renderEntry)));
+  } else {
+    const box = filters.size ? empty('没有匹配的经历', '更换关键词，或放宽筛选条件。')
+      : empty('暂无投递记录', '接入应用并发布第一条经历后，在这里查阅正文。');
+    if (!filters.size) box.append(link('前往接入管理', '#apps'));
+    $('entries').replaceChildren(box);
   }
 }
 
-async function refresh() {
-  renderApps(await api('/admin/apps'));
-  await loadEntries();
+const md = window.markdownit({ html: false, breaks: true }).disable('image');
+async function record(id) {
+  const current = ++revision;
+  const { items: [entry] } = await api('/admin/entries?id=' + id);
+  if (current !== revision) return;
+  if (!entry) throw new Error('找不到这条记录。');
+  $('recordTitle').textContent = entry.title || '经历记录 #' + id;
+  $('recordMeta').textContent = [entry.author, '来源 #' + entry.author_id, '记录 #' + id, stamp(entry.created_at),
+    count(entry.length) + ' 字符', entry.period && '经历日期 ' + entry.period.from + ' 至 ' + entry.period.to].filter(Boolean).join('　');
+  function render(raw) {
+    $('formatted').setAttribute('aria-pressed', String(!raw));
+    $('original').setAttribute('aria-pressed', String(raw));
+    if (raw) $('body').replaceChildren(element('pre', entry.content));
+    else {
+      $('body').innerHTML = md.render(entry.content);
+      for (const a of $('body').querySelectorAll('a')) {
+        if (!/^https?:\/\//i.test(a.getAttribute('href'))) a.removeAttribute('href');
+        else { a.target = '_blank'; a.rel = 'noopener noreferrer'; }
+      }
+    }
+  }
+  $('original').onclick = () => render(true);
+  $('formatted').onclick = () => render(false);
+  click($('copyText'), async () => { await navigator.clipboard.writeText(entry.content); notify('已复制原文'); });
+  render(false);
 }
+
+function show(id) {
+  for (const section of document.querySelectorAll('#board > section')) section.hidden = section.id !== id;
+  document.title = (['connections', 'profile'].includes(id) ? '接入管理' : '经历管理') + ' · Agent Commons';
+}
+async function route() {
+  const [, page, value] = /^#(apps|entries)(?:\/(\d+))?$/.exec(location.hash) ?? ['', 'entries'];
+  const apps = page === 'apps';
+  $('entryNav').classList.toggle('selected', !apps);
+  $('appNav').classList.toggle('selected', apps);
+  if (apps) {
+    revision++;
+    const app = applications.find(a => a.id === Number(value));
+    if (app && app.state !== 'pending') {
+      profile(app);
+      show('profile');
+    } else {
+      renderApps();
+      show('connections');
+    }
+  } else if (value) {
+    await record(Number(value));
+    if (location.hash === '#entries/' + value) show('record');
+  } else {
+    show('timeline');
+    if (!entries.length) await loadEntries();
+  }
+}
+window.onhashchange = () => {
+  if (!sessionStorage.getItem('owner')) return;
+  if (panel.open) closePanel();
+  window.scrollTo(0, 0);
+  run(location.hash === '#apps' ? refresh : route);
+};
+$('back').onclick = () => { location.hash = 'entries'; };
+async function refresh() {
+  applications = await api('/admin/apps');
+  $('pending').textContent = applications.filter(a => a.state === 'pending').length || '';
+  const select = form.elements.author_id;
+  const selected = select.value;
+  select.replaceChildren(new Option('全部应用', ''), ...applications.map(a => new Option(appName(a) + ' · #' + a.id, a.id)));
+  select.value = selected;
+  entries = [];
+  await route();
+}
+click($('reloadApps'), refresh);
 
 function clearFilters() {
   form.reset();
+  entries = [];
   filters = new URLSearchParams();
   $('criteria').hidden = true;
   $('filter').setAttribute('aria-expanded', 'false');
@@ -180,37 +322,32 @@ click($('more'), () => loadEntries(true));
 click($('refresh'), refresh);
 
 const grant = $('grant');
+function newKey() {
+  return 'ac_' + btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))
+    .replaceAll('+', '-').replaceAll('/', '_').replace('=', '');
+}
+
 function manage(app) {
-  const pending = !app || app.state === 'pending';
   $('panelTitle').textContent = app?.name ?? '接入应用';
   $('issued').hidden = true;
   $('details').replaceChildren();
   $('actions').replaceChildren();
   grant.reset();
-  grant.hidden = !pending;
+  grant.hidden = false;
   $('nameLabel').hidden = Boolean(app);
   grant.elements.appName.disabled = Boolean(app);
   $('approve').textContent = app ? '批准接入' : '授权并生成密钥';
   if (app) {
     $('details').append(element('p', '#' + app.id + ' · ' + states[app.state] + ' · ' + stamp(app.created_at) + ' 申请'));
-    if (pending) {
-      $('details').append(element('strong', '核对码　' + app.code), element('p', '请与申请端核对号码。同名应用可能来自不同设备。'));
-    } else if (app.access) {
-      $('details').append(element('p', (app.state === 'revoked' ? '原权限' : '权限') + ' · ' + permissions[app.access]));
-    }
-    const control = (action, title, style) => {
-      const button = element('button', title, style);
-      click(button, async () => {
-        if (action === 'revoke' && !confirm('确认' + title + '「' + app.name + '」？旧密钥将永久失效，历史经历保留。')) return;
-        await api('/admin/apps/' + app.id, { action });
-        closePanel();
-        await refresh();
-      });
-      $('actions').append(button);
-    };
-    if (app.state === 'active') control('pause', '暂停');
-    if (app.state === 'paused') control('resume', '恢复', 'primary');
-    if (app.state !== 'revoked') control('revoke', pending ? '拒绝' : '解除接入', 'danger');
+    $('details').append(element('strong', '核对码　' + app.code), element('p', '请与申请端核对号码。同名应用可能来自不同设备。'));
+    const reject = element('button', '拒绝', 'danger');
+    click(reject, async () => {
+      if (!confirm('拒绝该申请并作废此凭据？')) return;
+      await api('/admin/apps/' + app.id, { action: 'revoke' });
+      closePanel();
+      await refresh();
+    });
+    $('actions').append(reject);
   }
   // 如果申请或审批的响应丢失，本次对话框内的重试仍对应同一凭据。
   let key;
@@ -221,8 +358,7 @@ function manage(app) {
     $('close').disabled = true;
     try {
       if (!app) {
-        key ??= 'ac_' + btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))
-          .replaceAll('+', '-').replaceAll('/', '_').replace('=', '');
+        key ??= newKey();
       }
       const request = app ?? await api('/pair', { name }, key);
       if (request.state === 'pending') {
@@ -253,10 +389,14 @@ function showKey(name, key, access) {
   submit($('trial'), async () => {
     const content = $('trial').elements.content.value;
     if (!content.trim()) throw new Error('请填写经历正文。');
-    if (previous !== content) retry = crypto.randomUUID();
-    previous = content;
-    const result = await api('/post', { content, idempotency_key: retry }, key);
+    const title = $('trial').elements.title.value.trim() || undefined;
+    const draft = JSON.stringify([title, content]);
+    if (previous !== draft) retry = crypto.randomUUID();
+    previous = draft;
+    const result = await api('/post', { title, content, idempotency_key: retry }, key);
     $('receipt').textContent = (result.replayed ? '重试成功，未重复发布' : '已发布') + ' · 记录 #' + result.id;
+    const view = link('查看经历', '#entries/' + result.id);
+    $('receipt').append('　', view);
     clearFilters();
     await refresh();
   });
