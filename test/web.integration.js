@@ -19,7 +19,7 @@ async function openPage(t) {
   return { page, button };
 }
 
-test('审批重试后直接复制完整配置，手机端可解除接入', async t => {
+test('审批重试后分别复制说明和令牌，手机端可解除接入', async t => {
   const { url, api, owner, connect } = await start(t);
   const { page, button } = await openPage(t);
   await page.goto(url);
@@ -45,10 +45,10 @@ test('审批重试后直接复制完整配置，手机端可解除接入', async
   assert.equal(await page.locator('#profile').getByText(/acx?_[\w-]{43}/).count(), 0);
   assert.equal(await page.locator('#configText').inputValue(), '');
   await page.reload();
-  await button('复制给智能体').click();
+  await button('复制连接令牌').click();
   await page.waitForFunction(() => !!window.copied);
-  const key = (await page.evaluate(() => window.copied)).match(/Bearer ([\w-]+)/)[1];
-  assert.ok(key.startsWith('ac_'));
+  const key = await page.evaluate(() => window.copied);
+  assert.ok(/^ac_[\w-]{43}$/.test(key));
   assert.equal((await api(owner, '/admin/apps')).data.length, 1);
   assert.equal((await api(key, '/read')).status, 403);
   assert.equal((await api(owner, '/admin/entries')).data.items.length, 0);
@@ -72,13 +72,15 @@ test('审批重试后直接复制完整配置，手机端可解除接入', async
     await button(name).click();
     await page.waitForFunction(() => !!window.copied);
     const value = await page.evaluate(() => window.copied);
-    assert.ok(value && value.includes(key) && !value.includes(owner));
+    assert.ok(value && !value.includes(owner));
     return value;
   };
   const guide = await copy('复制给智能体');
+  assert.ok(!guide.includes(key) && !/acx?_[\w-]{43}/.test(guide));
   assert.ok(guide.includes(url + '/mcp') && guide.includes('tools/list') && !guide.includes('/connect'));
   assert.ok(await copy('复制给智能体') === guide);
-  const client = await connect(guide.match(/Bearer ([\w-]+)/)[1]);
+  assert.ok(await copy('复制连接令牌') === key);
+  const client = await connect(key);
   assert.deepEqual((await client.listTools()).tools.map(t => t.name), ['post']);
   await page.locator('#setupPreview summary').click();
   const preview = async name => {
@@ -109,7 +111,7 @@ test('审批重试后直接复制完整配置，手机端可解除接入', async
   await page.locator('#profileName').filter({hasText:'航线日报'}).waitFor();
   const renamed = await copy('复制给智能体');
   assert.ok(renamed.includes('航线日报') && renamed.includes('读取全部经历'));
-  assert.ok(!/私人备注|试航日志|post（/.test(renamed));
+  assert.ok(!/私人备注|试航日志|post（/.test(renamed) && !renamed.includes(key));
   await page.locator('#setupPreview summary').click();
   const read = await preview('查看 HTTP 调用代码');
   assert.ok(read.includes('/read') && !read.includes('/post'));
@@ -275,15 +277,21 @@ test('云端登录和审批隔离，按需签发，改名不补发，退出后�
   await page.getByText('核对码', { exact: false }).filter({ hasText: app.code }).last().waitFor();
   await page.locator('#grant select').selectOption('both');
   await button('批准接入').click();
-  const copy = button('复制给智能体');
-  await copy.waitFor();
+  const guideButton = button('复制给智能体');
+  const tokenButton = button('复制连接令牌');
+  await guideButton.waitFor();
   assert.equal(issued, 0);
-  const readGuide = async () => {
+  const copy = async target => {
     await page.evaluate(() => { window.copied = ''; });
-    await copy.click();
+    await target.click();
     await page.waitForFunction(() => !!window.copied);
     return page.evaluate(() => window.copied);
   };
+  const guide = await copy(guideButton);
+  assert.ok(guide.includes('试航笔记') && guide.includes('发布并读取全部经历'));
+  assert.ok(!/acx?_[\w-]{43}/.test(guide));
+  assert.equal(issued, 0);
+  await page.evaluate(() => { window.copied = ''; });
   // 签发已完成但响应尚未到达，此时切换页面不能写剪贴板，返回也不能再签一把。
   const release = Promise.withResolvers();
   const sent = page.waitForRequest('**/admin/apps/*/key');
@@ -292,43 +300,76 @@ test('云端登录和审批隔离，按需签发，改名不补发，退出后�
     await release.promise;
     await route.fulfill({ response });
   }, { times: 1 });
-  await copy.click();
+  await tokenButton.click();
   await sent;
   await page.getByText('返回接入管理').click();
   await page.locator('#apps a').filter({ hasText: '试航笔记' }).click();
-  await copy.waitFor();
+  await tokenButton.waitFor();
   assert.ok(await page.evaluate(() => !window.copied));
-  const pendingGuide = readGuide();
-  await page.waitForFunction(() => document.querySelector('#copyGuide')?.disabled);
+  const pendingToken = copy(tokenButton);
+  await page.waitForFunction(() => document.querySelector('#copyToken')?.disabled);
   release.resolve();
-  const guide = await pendingGuide;
-  assert.ok(guide.includes('试航笔记') && guide.includes('发布并读取全部经历'));
-  const issuedKey = guide.match(/Bearer ([\w-]+)/)[1];
+  const issuedKey = await pendingToken;
+  assert.ok(/^acx?_[\w-]{43}$/.test(issuedKey));
   assert.equal((await api(issuedKey, '/read')).status, 200);
   await page.getByLabel('显示名称').fill('青屿笔记');
   await button('保存更改').click();
   await page.locator('#profileName').filter({ hasText: '青屿笔记' }).waitFor();
-  const renamed = await readGuide();
-  assert.ok(renamed.includes('青屿笔记') && renamed.includes(issuedKey));
+  const renamed = await copy(guideButton);
+  assert.ok(renamed.includes('青屿笔记') && !renamed.includes(issuedKey));
+  assert.ok(await copy(tokenButton) === issuedKey);
   assert.equal(issued, 1);
   await button('暂停接入').click();
   await button('恢复接入').waitFor();
-  assert.ok(await copy.isDisabled());
+  assert.ok(await guideButton.isDisabled() && await tokenButton.isDisabled());
   await button('恢复接入').click();
   await button('暂停接入').waitFor();
-  page.once('dialog', dialog => dialog.accept());
+  let rotationPrompt;
+  page.once('dialog', dialog => { rotationPrompt = dialog.message(); return dialog.accept(); });
   await button('轮换密钥').click();
+  assert.match(rotationPrompt, /私有凭据框/);
+  assert.doesNotMatch(rotationPrompt, /给智能体/);
   await page.getByText(/密钥已轮换/).waitFor();
-  const next = await readGuide();
-  assert.ok(!next.includes(issuedKey));
+  const next = await copy(tokenButton);
+  assert.ok(next !== issuedKey);
   assert.equal((await api(issuedKey, '/read')).status, 401);
-  assert.equal((await api(next.match(/Bearer ([\w-]+)/)[1], '/read')).status, 200);
+  assert.equal((await api(next, '/read')).status, 200);
   assert.equal(issued, 1);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await button('退出登录').click();
   await login.waitFor();
   assert.equal(await page.locator('#board').count(), 0);
   await login.click();
-  await readGuide();
+  await copy(guideButton);
+  assert.equal(issued, 1);
+  await copy(tokenButton);
   assert.equal(issued, 2);
+});
+
+test('剪贴板不可用时说明可手选，显示令牌须另行确认，折叠后清除预览', async t => {
+  const { url, owner, api } = await start(t);
+  const key = newKey();
+  const app = (await api(key, '/pair', { name: '虚构航线' })).data;
+  await api(owner, '/admin/apps/' + app.id, { action: 'approve', access: 'both' });
+  const { page, button } = await openPage(t);
+  await page.goto(url + '/#apps/' + app.id);
+  await page.evaluate(() => { navigator.clipboard.writeText = async () => { throw new Error('blocked'); }; });
+  await page.locator('#keyFile').setInputFiles({
+    name: 'owner.key', mimeType: 'text/plain', buffer: Buffer.from(owner),
+  });
+  await button('复制给智能体').click();
+  const preview = page.locator('#configText');
+  await preview.waitFor();
+  const guide = await preview.inputValue();
+  assert.ok(guide.includes('虚构航线') && !/acx?_[\w-]{43}/.test(guide));
+  page.once('dialog', d => d.dismiss());
+  await button('复制连接令牌').click();
+  await preview.waitFor({ state: 'hidden' });
+  assert.equal(await preview.inputValue(), '');
+  page.once('dialog', d => d.accept());
+  await button('复制连接令牌').click();
+  await preview.waitFor();
+  assert.ok(/^acx?_[\w-]{43}$/.test(await preview.inputValue()));
+  await page.locator('#setupPreview summary').click();
+  await page.waitForFunction(() => !document.querySelector('#configText').value);
 });
