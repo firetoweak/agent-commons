@@ -126,9 +126,11 @@ tbody tr:hover { background: #f2f8f4; }
 td a, td small, td .link { display: block; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
 td small { margin-top: 4px; }
 td button.link { padding: 0; text-align: left; min-height: 0; max-width: 100%; }
-#entries th:nth-child(1) { width: 43%; }
-#entries th:nth-child(2) { width: 20%; }
-#entries th:nth-child(3) { width: 12%; }
+#entries th:nth-child(1) { width: 38%; }
+#entries th:nth-child(2) { width: 18%; }
+#entries th:nth-child(3) { width: 10%; }
+#entries th:nth-child(4) { width: 19%; }
+#entries .row, #record .row { flex-wrap: wrap; }
 #apps th:first-child { width: 28%; }
 #apps th:nth-child(5) { width: 23%; }
 #apps th:last-child { width: 10%; }
