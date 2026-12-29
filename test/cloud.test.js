@@ -134,3 +134,38 @@ test('FirestoreStore 完整闭环：配对、并发幂等、Unicode 预览、区
   assert.equal((await api(owner, '/admin/trash')).data.length, 0);
   assert.equal((await api(owner, '/admin/sources')).data.length, 1);
 });
+
+test('FirestoreStore 仅所有者可删除经历，同步扣减来源计数、清理幂等键且不复用编号', async t => {
+  const { api } = await startCloud(t);
+  const owner = 'owner-id-token';
+  const key = newKey();
+  const app = (await api(key, '/pair', { name: '云端试航' })).data;
+  await api(owner, '/admin/apps/' + app.id, { action: 'approve', access: 'both', key });
+
+  const first = (await api(key, '/post', { title: '第一条', content: '保留内容', idempotency_key: 'f1' })).data;
+  const second = (await api(key, '/post', { title: '第二条', content: '待删内容', idempotency_key: 'f2' })).data;
+  assert.deepEqual([first.id, second.id], [1, 2]);
+
+  // 非所有者和外部应用无法删除
+  assert.equal((await api('stranger-id-token', '/admin/entries/2', undefined, 'DELETE')).status, 403);
+  assert.equal((await api(key, '/admin/entries/2', undefined, 'DELETE')).status, 401);
+  assert.equal((await api(owner, '/admin/entries/99', undefined, 'DELETE')).status, 404);
+
+  // 删除最新一条并验证计数与幂等键清理
+  assert.equal((await api(owner, '/admin/entries/2', undefined, 'DELETE')).status, 204);
+  assert.equal((await api(owner, '/admin/entries/2', undefined, 'DELETE')).status, 404);
+  assert.equal((await api(owner, '/admin/apps')).data[0].posts, 1);
+  assert.deepEqual((await api(key, '/read')).data.items.map(item => item.id), [1]);
+
+  // 用原幂等键再次写入不会因悬空引用报错，且编号递增为 #3
+  const third = (await api(key, '/post', { title: '新第二条', content: '不同内容', idempotency_key: 'f2' })).data;
+  assert.equal(third.id, 3);
+  assert.equal(third.replayed, false);
+
+  // 删空后来源筛选列表不再列出空来源，新写入继续递增为 #4
+  assert.equal((await api(owner, '/admin/entries/1', undefined, 'DELETE')).status, 204);
+  assert.equal((await api(owner, '/admin/entries/3', undefined, 'DELETE')).status, 204);
+  assert.equal((await api(owner, '/admin/apps')).data[0].posts, 0);
+  assert.deepEqual((await api(owner, '/admin/sources')).data, []);
+  assert.equal((await api(key, '/post', { content: '第四条' })).data.id, 4);
+});

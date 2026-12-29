@@ -57,6 +57,12 @@ export class Store {
         app_id INTEGER NOT NULL REFERENCES apps(id),
         expires INTEGER
       ) STRICT;
+      CREATE TABLE IF NOT EXISTS meta (
+        key TEXT PRIMARY KEY,
+        value INTEGER NOT NULL
+      ) STRICT;
+      INSERT OR IGNORE INTO meta(key, value)
+        SELECT 'next_entry_id', COALESCE(MAX(id), 0) FROM entries;
       CREATE TRIGGER IF NOT EXISTS invalidate_connections
       AFTER UPDATE OF digest, state, access ON apps
       BEGIN
@@ -206,16 +212,35 @@ export class Store {
     const start = period?.from ?? null;
     const end = period?.to ?? null;
     const created = now();
-    const inserted = this.sql.run`INSERT INTO entries(author_id, title, content, created_at, start_day, end_day, retry_key)
-      VALUES (${app.id}, ${title}, ${content}, ${created}, ${start}, ${end}, ${key ?? null})
-      ON CONFLICT(author_id, retry_key) DO NOTHING`;
-    if (inserted.changes) return { id: inserted.lastInsertRowid, created_at: created, replayed: false };
-
-    const old = this.sql.get`SELECT * FROM entries WHERE author_id=${app.id} AND retry_key=${key}`;
-    if (old.title !== title || old.content !== content || old.start_day !== start || old.end_day !== end) {
-      throw new Problem(409, '这次重试的内容或日期不同。发布新经历请更换幂等键。');
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      if (key != null) {
+        const old = this.sql.get`SELECT * FROM entries WHERE author_id=${app.id} AND retry_key=${key}`;
+        if (old) {
+          if (old.title !== title || old.content !== content || old.start_day !== start || old.end_day !== end) {
+            throw new Problem(409, '这次重试的内容或日期不同。发布新经历请更换幂等键。');
+          }
+          this.db.exec('COMMIT');
+          return { id: old.id, created_at: old.created_at, replayed: true };
+        }
+      }
+      const row = this.sql.get`SELECT max(coalesce((SELECT value FROM meta WHERE key='next_entry_id'), 0), coalesce((SELECT max(id) FROM entries), 0)) AS last`;
+      const id = row.last + 1;
+      this.sql.run`INSERT INTO meta(key, value) VALUES ('next_entry_id', ${id})
+        ON CONFLICT(key) DO UPDATE SET value=excluded.value`;
+      this.sql.run`INSERT INTO entries(id, author_id, title, content, created_at, start_day, end_day, retry_key)
+        VALUES (${id}, ${app.id}, ${title}, ${content}, ${created}, ${start}, ${end}, ${key ?? null})`;
+      this.db.exec('COMMIT');
+      return { id, created_at: created, replayed: false };
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
     }
-    return { id: old.id, created_at: old.created_at, replayed: true };
+  }
+
+  deleteEntry(id) {
+    const result = this.sql.run`DELETE FROM entries WHERE id=${id}`;
+    if (!result.changes) throw new Problem(404, '找不到这条记录。');
   }
 
   read({ id = null, view, query = null, author_id = null, by, from = null, to = null, limit, before = null }) {

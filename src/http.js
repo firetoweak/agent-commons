@@ -136,6 +136,10 @@ export function createApp(store, ownerKeyOrAuth, options = {}) {
     res.sendStatus(204);
   });
   app.get('/admin/entries', async (req, res) => res.json(await store.read(filters(req))));
+  app.delete('/admin/entries/:id', async (req, res) => {
+    await store.deleteEntry(z.coerce.number().int().positive().parse(req.params.id));
+    res.sendStatus(204);
+  });
   app.post('/admin/apps/:id/key', async (req, res) => {
     res.json(await store.dashboardKey(
       z.coerce.number().int().positive().parse(req.params.id),

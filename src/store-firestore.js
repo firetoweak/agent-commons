@@ -437,4 +437,24 @@ export class FirestoreStore {
       next_before: more ? matched.at(-1).id : null,
     };
   }
+
+  async deleteEntry(id) {
+    const entryRef = this.entriesCol.doc(String(id));
+    await this.db.runTransaction(async tx => {
+      const entrySnap = await tx.get(entryRef);
+      if (!entrySnap.exists) throw new Problem(404, '找不到这条记录。');
+      const entry = entrySnap.data();
+      const appRef = this.appsCol.doc(String(entry.author_id));
+      const idemRef = entry.retry_key ? this.idempotencyCol.doc(`${entry.author_id}_${digest(entry.retry_key)}`) : null;
+      const [appSnap, idemSnap] = await Promise.all([
+        tx.get(appRef),
+        idemRef ? tx.get(idemRef) : Promise.resolve(null),
+      ]);
+      tx.delete(entryRef);
+      if (idemSnap?.exists && idemSnap.data().entry_id === id) tx.delete(idemRef);
+      if (appSnap.exists) {
+        tx.update(appRef, { posts: Math.max(0, (appSnap.data().posts ?? 0) - 1) });
+      }
+    });
+  }
 }

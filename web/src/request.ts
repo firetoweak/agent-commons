@@ -48,9 +48,9 @@ export function messageOf(error: unknown) {
   return error instanceof Error ? error.message : '操作失败，请重试。';
 }
 
-async function request<T>(path: string, token: string, signal: AbortSignal, body?: object): Promise<T> {
+async function request<T>(path: string, token: string, signal: AbortSignal, body?: object, method?: string): Promise<T> {
   const response = await fetch(path, {
-    signal, method: body ? 'POST' : 'GET', redirect: 'error',
+    signal, method: method ?? (body ? 'POST' : 'GET'), redirect: 'error',
     headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
     body: JSON.stringify(body),
   });
@@ -69,12 +69,12 @@ export function createClient(getToken: () => Promise<string>, oneTimeKeys: boole
   // 同一会话、同一应用共享签发请求。即使切换页面，也不重复签发或用迟到的结果覆盖轮换。
   const issued = new Map<number, Promise<string>>();
 
-  async function ownerRequest<T>(path: string, body?: object, signal?: AbortSignal) {
+  async function ownerRequest<T>(path: string, body?: object, signal?: AbortSignal, method?: string) {
     const active = signal ? AbortSignal.any([session.signal, signal]) : session.signal;
     try {
       const token = await getToken();
       active.throwIfAborted();
-      return await request<T>(path, token, active, body);
+      return await request<T>(path, token, active, body, method);
     } catch (error) {
       if (!active.aborted && error instanceof HttpError && [401, 403].includes(error.status)) {
         onExpired(error.message);
@@ -83,8 +83,8 @@ export function createClient(getToken: () => Promise<string>, oneTimeKeys: boole
     }
   }
 
-  function admin<T>(path: string, body?: object, signal?: AbortSignal) {
-    return ownerRequest<T>('/admin/' + path, body, signal);
+  function admin<T>(path: string, body?: object, signal?: AbortSignal, method?: string) {
+    return ownerRequest<T>('/admin/' + path, body, signal, method);
   }
 
   function remember(id: number, token: string) {
@@ -124,6 +124,7 @@ export function createClient(getToken: () => Promise<string>, oneTimeKeys: boole
       if (!items.length) throw new Error('找不到这条记录。');
       return items[0];
     },
+    deleteEntry: (id: number) => admin<void>('entries/' + id, undefined, undefined, 'DELETE'),
     // 每个新建对话框持有一次申请。重试复用原密钥，兼容批准成功但响应丢失。
     registration() {
       let key: string;

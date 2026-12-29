@@ -8,10 +8,10 @@ import { createApp } from '../src/http.js';
 export const newKey = () => 'ac_' + randomBytes(32).toString('base64url');
 
 export function makeApi(url) {
-  return async function api(token, route, body) {
+  return async function api(token, route, body, method) {
     const response = await fetch(url + route, {
       headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
-      method: body === undefined ? 'GET' : 'POST',
+      method: method ?? (body === undefined ? 'GET' : 'POST'),
       body: JSON.stringify(body),
     });
     return { status: response.status, data: response.status === 204 ? null : await response.json() };

@@ -48,7 +48,7 @@ test('审批重试后分别复制说明和令牌，手机端可解除接入', as
   await page.locator('#panelError').waitFor();
   await button('授权接入').click();
   const manual = page.locator('#setupPreview summary');
-  await button('复制给智能体').waitFor();
+  await manual.waitFor();
   assert.ok(await page.locator('#panel').isHidden());
   await manual.click();
   assert.equal(await page.locator('#profile').getByText(/acx?_[\w-]{43}/).count(), 0);
@@ -387,12 +387,14 @@ test('剪贴板不可用时说明可手选，显示令牌须另行确认，折�
   await page.locator('#setupPreview summary').click();
   const preview = page.locator('#configText');
   assert.ok(guide.includes('虚构航线') && !/acx?_[\w-]{43}/.test(guide));
-  page.once('dialog', d => d.dismiss());
+  const firstDialog = page.waitForEvent('dialog');
   await button('复制连接令牌').click();
+  await (await firstDialog).dismiss();
   await preview.waitFor({ state: 'hidden' });
   assert.equal(await preview.inputValue(), '');
-  page.once('dialog', d => d.accept());
+  const secondDialog = page.waitForEvent('dialog');
   await button('复制连接令牌').click();
+  await (await secondDialog).accept();
   await preview.waitFor();
   assert.ok(/^acx?_[\w-]{43}$/.test(await preview.inputValue()));
   await page.locator('#setupPreview summary').click();
@@ -441,4 +443,41 @@ test('浏览器授权 · 模拟 Google 所有者登录后沿用已有身份，�
   assert.deepEqual((await client.listTools()).tools.map(tool => tool.name), ['read']);
   assert.equal((await api('owner-id-token', '/admin/apps')).data.length, 1);
   assert.equal(keys, 0);
+});
+
+test('所有者可在看板详情和列表经二次确认删除经历，并同步更新来源与空状态', async t => {
+  const { url, api, owner } = await start(t);
+  const { page, button } = await openPage(t);
+  const key = newKey();
+  const { data: app } = await api(key, '/pair', { name: '测试来源' });
+  await api(owner, '/admin/apps/' + app.id, { action: 'approve', access: 'both' });
+  await api(key, '/post', { title: '连接测试一', content: '临时测试记录一' });
+  await api(key, '/post', { title: '连接测试二', content: '临时测试记录二' });
+
+  await page.goto(url);
+  await page.locator('#ownerKey').fill(owner);
+  await button('打开看板').click();
+
+  // 在详情页先取消再确认删除
+  await page.getByRole('link', { name: '连接测试二' }).click();
+  await page.locator('#recordTitle').filter({ hasText: '连接测试二' }).waitFor();
+  await button('删除记录').click();
+  await button('取消').click();
+  await button('删除记录').click();
+  await button('确认删除').click();
+  await page.locator('#notice').filter({ hasText: '已删除记录 #2' }).waitFor();
+  await page.getByRole('link', { name: '连接测试一' }).waitFor();
+  assert.equal(await page.locator('#entries tbody tr').count(), 1);
+  assert.equal((await api(owner, '/admin/apps')).data[0].posts, 1);
+
+  // 在窄屏列表直接二次确认删除最后一条，不横向溢出并进入空状态
+  await page.setViewportSize({ width: 375, height: 812 });
+  await button('删除').click();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await button('确认删除').click();
+  await page.locator('#notice').filter({ hasText: '已删除记录 #1' }).waitFor();
+  await page.getByText('暂无投递记录').waitFor();
+  assert.equal((await api(owner, '/admin/entries')).data.items.length, 0);
+  assert.equal((await api(owner, '/admin/apps')).data[0].posts, 0);
+  assert.equal((await api(owner, '/admin/sources')).data.length, 0);
 });

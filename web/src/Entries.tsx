@@ -13,6 +13,8 @@ export function Entries({ id, filters, onFilter, client, notify, refreshApps }: 
   const [page, setPage] = useState<Page<Preview>>();
   const [error, setError] = useState('');
   const [moreBusy, setMoreBusy] = useState(false);
+  const [confirmId, setConfirmId] = useState<number | null>(null);
+  const [deletingId, setDeletingId] = useState<number | null>(null);
   const [revision, setRevision] = useState(0);
   const request = useRef<AbortController | null>(null);
 
@@ -34,8 +36,34 @@ export function Entries({ id, filters, onFilter, client, notify, refreshApps }: 
   function search(next: URLSearchParams) {
     request.current?.abort();
     setMoreBusy(false);
+    setConfirmId(null);
     setPage(undefined);
     onFilter(next);
+  }
+
+  function applyDeleted(deletedId: number) {
+    setConfirmId(current => (current === deletedId ? null : current));
+    setPage(current => {
+      if (!current) return undefined;
+      const items = current.items.filter(item => item.id !== deletedId);
+      if (!items.length && current.next_before) return undefined;
+      return { ...current, items };
+    });
+    setRevision(n => n + 1);
+    void refreshApps();
+    notify('已删除记录 #' + deletedId);
+  }
+
+  async function removeFromList(targetId: number) {
+    setDeletingId(targetId);
+    try {
+      await client.deleteEntry(targetId);
+      if (!client.signal.aborted) applyDeleted(targetId);
+    } catch (error) {
+      if (!client.signal.aborted) notify(messageOf(error));
+    } finally {
+      if (!client.signal.aborted) setDeletingId(current => (current === targetId ? null : current));
+    }
   }
 
   async function more() {
@@ -71,10 +99,11 @@ export function Entries({ id, filters, onFilter, client, notify, refreshApps }: 
       <Search client={client} filters={filters} search={search} revision={revision} notify={notify} />
       <div id="entries">
         {!page ? <Loading error={error} reload={() => search(new URLSearchParams(filters))} /> :
-          page.items.length ? <Table headings={['标题与预览', '来源应用', '正文字符', '发布时间']} rows={page.items} cells={entry => {
+          page.items.length ? <Table headings={['标题与预览', '来源应用', '正文字符', '发布时间', '操作']} rows={page.items} cells={entry => {
             const preview = entry.preview.trim().replace(/^#+\s+/, '');
             const title = entry.title || preview.split('\n')[0];
             const snippet = entry.title ? preview : preview.slice(title.length).trim();
+            const busy = deletingId !== null;
             return [
               <div>
                 <a href={'#entries/' + entry.id}>{title || '记录 #' + entry.id}</a>
@@ -82,6 +111,10 @@ export function Entries({ id, filters, onFilter, client, notify, refreshApps }: 
               </div>,
               <div title={entry.author}>{entry.author}<small>来源 #{entry.author_id}</small></div>,
               count(entry.length), stamp(entry.created_at),
+              confirmId === entry.id ? <div className="row">
+                <button className="danger" disabled={busy} onClick={() => void removeFromList(entry.id)}>确认删除</button>
+                <button className="link" autoFocus disabled={busy} onClick={() => setConfirmId(null)}>取消</button>
+              </div> : <button className="link danger" disabled={busy} onClick={() => setConfirmId(entry.id)}>删除</button>,
             ];
           }} /> : filters.size ? <Empty title="没有匹配的经历"><p>更换关键词，或放宽筛选条件。</p></Empty> :
           <Empty title="暂无投递记录">
@@ -91,7 +124,10 @@ export function Entries({ id, filters, onFilter, client, notify, refreshApps }: 
       </div>
       {page?.next_before && <button id="more" disabled={moreBusy} onClick={more}>加载更多记录</button>}
     </section>
-    {id && <RecordView key={id} id={id} client={client} notify={notify} />}
+    {id && <RecordView key={id} id={id} client={client} notify={notify} onDeleted={deletedId => {
+      applyDeleted(deletedId);
+      location.hash = 'entries';
+    }} />}
   </>;
 }
 
@@ -177,13 +213,27 @@ function SourceSelect({ client, source, change }: { client: Client; source: stri
   </div>;
 }
 
-function RecordView({ id, client, notify }: PanelProps & { id: number }) {
+function RecordView({ id, client, notify, onDeleted }: PanelProps & { id: number; onDeleted(id: number): void }) {
   const [raw, setRaw] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const load = useCallback(async (signal: AbortSignal) => {
     const [entry, { render }] = await Promise.all([client.entry(id, signal), import('./markdown')]);
     return { ...entry, html: render(entry.content) };
   }, [client, id]);
   const { data: entry, error, reload } = useLoad(load);
+
+  async function remove() {
+    setDeleting(true);
+    try {
+      await client.deleteEntry(id);
+      if (!client.signal.aborted) onDeleted(id);
+    } catch (error) {
+      if (!client.signal.aborted) notify(messageOf(error));
+    } finally {
+      if (!client.signal.aborted) setDeleting(false);
+    }
+  }
 
   return <section id="record">
     <button className="link" onClick={() => { location.hash = 'entries'; }}>返回经历列表</button>
@@ -198,6 +248,10 @@ function RecordView({ id, client, notify }: PanelProps & { id: number }) {
           try { await navigator.clipboard.writeText(entry.content); notify('已复制原文'); }
           catch { notify('无法写入剪贴板，请切换到原文手动复制。'); }
         }}>复制原文</button>
+        {confirming ? <>
+          <button className="danger" disabled={deleting} onClick={() => void remove()}>确认删除</button>
+          <button className="link" autoFocus disabled={deleting} onClick={() => setConfirming(false)}>取消</button>
+        </> : <button className="link danger" disabled={deleting} onClick={() => setConfirming(true)}>删除记录</button>}
       </div>
       {raw ? <article id="body"><pre>{entry.content}</pre></article> :
         <article id="body" dangerouslySetInnerHTML={{ __html: entry.html }} />}

@@ -221,3 +221,42 @@ test('长期配置可延迟首次使用并反复复制，重置后旧连接失�
     assert.equal((await api(credential, '/read')).status, 401);
   }
 });
+
+test('仅所有者可删除经历，删除后来源计数更新且记录编号不复用', async t => {
+  const { api, owner, url } = await start(t);
+  const key = newKey();
+  const { data: app } = await api(key, '/pair', { name: '试航笔记' });
+  await api(owner, '/admin/apps/' + app.id, { action: 'approve', access: 'both' });
+  const first = (await api(key, '/post', { title: '草稿一', content: '测试内容一', idempotency_key: 'k1' })).data;
+  const second = (await api(key, '/post', { title: '草稿二', content: '测试内容二', idempotency_key: 'k2' })).data;
+  assert.deepEqual([first.id, second.id], [1, 2]);
+
+  // 未登录、外部应用、非法 ID 和跨源浏览器请求均不得删除
+  assert.equal((await fetch(url + '/admin/entries/2', { method: 'DELETE' })).status, 401);
+  assert.equal((await api(key, '/admin/entries/2', undefined, 'DELETE')).status, 401);
+  assert.equal((await fetch(url + '/admin/entries/2', {
+    method: 'DELETE', headers: { Origin: 'https://evil.example', Authorization: 'Bearer ' + owner },
+  })).status, 403);
+  assert.equal((await api(owner, '/admin/entries/0', undefined, 'DELETE')).status, 400);
+  assert.equal((await api(owner, '/admin/entries/999', undefined, 'DELETE')).status, 404);
+
+  // 删除最新一条后不可重复删除，新发记录编号递增不复用 #2，且旧幂等键不会报错
+  assert.equal((await api(owner, '/admin/entries/2', undefined, 'DELETE')).status, 204);
+  assert.equal((await api(owner, '/admin/entries/2', undefined, 'DELETE')).status, 404);
+  assert.equal((await api(owner, '/admin/apps')).data[0].posts, 1);
+  assert.deepEqual((await api(key, '/read')).data.items.map(item => item.id), [1]);
+
+  const third = (await api(key, '/post', { title: '重发二', content: '新内容', idempotency_key: 'k2' })).data;
+  assert.equal(third.id, 3);
+  assert.equal(third.replayed, false);
+
+  // 删空该来源的全部记录后，来源筛选列表不再出现空来源
+  assert.equal((await api(owner, '/admin/entries/1', undefined, 'DELETE')).status, 204);
+  assert.equal((await api(owner, '/admin/entries/3', undefined, 'DELETE')).status, 204);
+  assert.equal((await api(owner, '/admin/apps')).data[0].posts, 0);
+  assert.deepEqual((await api(owner, '/admin/sources')).data, []);
+
+  // 下一次写入继续递增，即使所有记录已清空
+  const fourth = (await api(key, '/post', { content: '重新开始' })).data;
+  assert.equal(fourth.id, 4);
+});
