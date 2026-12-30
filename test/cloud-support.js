@@ -65,6 +65,7 @@ function createMemoryFirestore() {
           rows = rows.filter(r => {
             const v = r._raw[field];
             if (op === '==') return v === value;
+            if (v == null) return false;
             if (op === '<') return v < value;
             if (op === '<=') return v <= value;
             if (op === '>') return v > value;
@@ -73,6 +74,7 @@ function createMemoryFirestore() {
           });
         }
         if (order) {
+          rows = rows.filter(r => r._raw[order.field] !== undefined);
           const mul = order.dir === 'desc' ? -1 : 1;
           rows.sort((a, b) => (a._raw[order.field] > b._raw[order.field] ? 1 : a._raw[order.field] < b._raw[order.field] ? -1 : 0) * mul);
         }

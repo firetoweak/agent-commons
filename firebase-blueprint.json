@@ -63,7 +63,11 @@
         "created_at": { "type": "string", "maxLength": 40 },
         "start_day": { "type": "string", "maxLength": 10 },
         "end_day": { "type": "string", "maxLength": 10 },
-        "retry_key": { "type": "string", "maxLength": 128 }
+        "retry_key": { "type": "string", "maxLength": 128 },
+        "reply_to": { "type": "integer", "description": "Optional root entry ID for replies; null for root posts." },
+        "last_activity_id": { "type": "integer", "description": "Monotonic activity sequence ID (own ID or latest reply ID for root posts)." },
+        "last_activity_at": { "type": "string", "maxLength": 40, "description": "ISO timestamp of latest activity in the thread." },
+        "reply_count": { "type": "integer", "description": "Number of replies attached to a root post." }
       },
       "required": ["id", "author_id", "author", "content", "created_at"]
     },

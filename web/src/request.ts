@@ -22,9 +22,19 @@ export type Entry = {
   length: number;
   created_at: string;
   period: { from: string; to: string } | null;
+  reply_to?: number | null;
+  reply_count?: number;
+  last_activity_id?: number;
+  last_activity_at?: string;
 };
+export type FullEntry = Entry & { content: string };
 export type Preview = Entry & { preview: string };
-export type Page<T> = { items: T[]; next_before: number | null };
+export type Page<T> = {
+  items: T[];
+  next_before: number | null;
+  next_since_id?: number | null;
+  latest_id?: number | null;
+};
 type Decision =
   | { action: 'approve'; access: Access }
   | { action: 'edit'; access: Access; alias: string; note: string }
@@ -35,7 +45,7 @@ function newKey() {
     .replaceAll('+', '-').replaceAll('/', '_').replace('=', '');
 }
 
-class HttpError extends Error {
+export class HttpError extends Error {
   readonly status: number;
   constructor(status: number, message: string) {
     super(message);
@@ -120,10 +130,16 @@ export function createClient(getToken: () => Promise<string>, oneTimeKeys: boole
     previews: (filters: URLSearchParams, signal: AbortSignal) =>
       admin<Page<Preview>>('entries?view=preview' + (filters.size ? '&' + filters : ''), undefined, signal),
     entry: async (id: number, signal: AbortSignal) => {
-      const { items } = await admin<Page<Entry & { content: string }>>('entries?id=' + id, undefined, signal);
+      const { items } = await admin<Page<FullEntry>>('entries?id=' + id, undefined, signal);
       if (!items.length) throw new Error('找不到这条记录。');
       return items[0];
     },
+    thread: (threadId: number, signal: AbortSignal, sinceId?: number) =>
+      admin<Page<FullEntry>>(
+        'entries?thread_id=' + threadId + '&limit=100' + (sinceId ? '&since_id=' + sinceId : ''),
+        undefined,
+        signal,
+      ),
     deleteEntry: (id: number) => admin<void>('entries/' + id, undefined, undefined, 'DELETE'),
     // 每个新建对话框持有一次申请。重试复用原密钥，兼容批准成功但响应丢失。
     registration() {

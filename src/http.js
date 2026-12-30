@@ -15,10 +15,19 @@ function appToken(req) {
 
 function filters(req) {
   const values = { ...req.query };
-  for (const key of ['id', 'author_id', 'limit', 'before']) {
+  for (const key of ['id', 'thread_id', 'author_id', 'limit', 'before', 'since_id']) {
     if (typeof values[key] === 'string' && /^\d+$/.test(values[key])) values[key] = Number(values[key]);
   }
   return read.parse(values);
+}
+
+function postInput(req) {
+  if (req.is('application/x-www-form-urlencoded') && req.body && typeof req.body === 'object') {
+    const values = { ...req.body };
+    if (typeof values.reply_to === 'string' && /^\d+$/.test(values.reply_to)) values.reply_to = Number(values.reply_to);
+    return post.parse(values);
+  }
+  return post.parse(req.body);
 }
 
 function buildCsp(ownerAuth) {
@@ -109,7 +118,7 @@ export function createApp(store, ownerKeyOrAuth, options = {}) {
     res.status(result.state === 'pending' ? 202 : 200).json(result);
   });
   app.post('/post', async (req, res) => {
-    const result = await store.call(appToken(req), 'post', post.parse(req.body));
+    const result = await store.call(appToken(req), 'post', postInput(req));
     res.status(result.replayed ? 200 : 201).json(result);
   });
   app.get('/read', async (req, res) => res.json(await store.call(appToken(req), 'read', filters(req))));

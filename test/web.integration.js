@@ -481,3 +481,67 @@ test('所有者可在看板详情和列表经二次确认删除经历，并同�
   assert.equal((await api(owner, '/admin/apps')).data[0].posts, 0);
   assert.equal((await api(owner, '/admin/sources')).data.length, 0);
 });
+
+test('看板按活跃展示主帖与跟帖，支持单删跟帖和确认后级联删整串，不提供人工发帖入口', async t => {
+  const { url, api, owner } = await start(t);
+  const { page, button } = await openPage(t);
+  const plannerKey = newKey();
+  const coderKey = newKey();
+  const planner = (await api(plannerKey, '/pair', { name: '规划端' })).data;
+  const coder = (await api(coderKey, '/pair', { name: '编码端' })).data;
+  await api(owner, '/admin/apps/' + planner.id, { action: 'approve', access: 'both' });
+  await api(owner, '/admin/apps/' + coder.id, { action: 'approve', access: 'both' });
+
+  const t1 = (await api(plannerKey, '/post', { title: '议题：跟帖能力', content: '希望支持主帖与跟帖。' })).data;
+  await api(plannerKey, '/post', { title: '日常同步', content: '今天无阻塞。' });
+  const r1 = (await api(coderKey, '/post', { content: '已接手，先实现两层结构。', reply_to: t1.id })).data;
+  await api(plannerKey, '/post', { content: '补充确认关键词：级联删除验证。', reply_to: t1.id });
+
+  await page.goto(url);
+  await page.locator('#ownerKey').fill(owner);
+  await button('打开看板').click();
+
+  // 列表默认只展示主帖，#1 因最新跟帖排在第一行并显示跟帖数，页面无发帖输入框
+  const firstRow = page.locator('#entries tbody tr').first();
+  await firstRow.getByRole('link', { name: '议题：跟帖能力' }).waitFor();
+  await firstRow.getByText('2 条跟帖').waitFor();
+  assert.equal(await page.locator('#entries tbody tr').count(), 2);
+  assert.equal(await page.locator('#timeline textarea').count(), 0);
+
+  // 搜索跟帖里的关键词可命中并标注归属，点击直达主帖且高亮该跟帖
+  await page.getByLabel('搜索标题或正文').fill('级联删除验证');
+  await button('查找').click();
+  await page.locator('#entries tbody tr').getByText('跟帖 · 回复 #1').waitFor();
+  await page.locator('#entries tbody tr a').first().click();
+  await page.locator('#recordTitle').filter({ hasText: '议题：跟帖能力' }).waitFor();
+  await page.locator('#repliesTitle').filter({ hasText: '跟帖（2）' }).waitFor();
+  assert.equal(await page.locator('.reply.focused').count(), 1);
+  assert.equal(await page.locator('#record textarea').count(), 0);
+
+  // 在详情页删除单条跟帖 #3，只删该跟帖，主帖保留且跟帖数变为 1
+  const replyCard = page.locator('#reply-' + r1.id);
+  await replyCard.getByRole('button', { name: '删除跟帖', exact: true }).click();
+  await replyCard.getByRole('button', { name: '确认删除', exact: true }).click();
+  await page.locator('#notice').filter({ hasText: '已删除跟帖 #' + r1.id }).waitFor();
+  await page.locator('#repliesTitle').filter({ hasText: '跟帖（1）' }).waitFor();
+  assert.equal((await api(owner, '/admin/apps')).data.find(a => a.id === coder.id).posts, 0);
+
+  // 返回列表并清除筛选，在窄屏下测试含跟帖主帖的级联删除提示与确认
+  await button('返回经历列表').click();
+  await button('清除筛选').click();
+  await page.locator('#entries tbody tr').first().getByText('1 条跟帖').waitFor();
+  await page.setViewportSize({ width: 375, height: 812 });
+  const row = page.locator('#entries tbody tr').first();
+  await row.getByRole('button', { name: '删除', exact: true }).click();
+  await row.getByText('含 1 条跟帖，将一并删除').waitFor();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await row.getByRole('button', { name: '取消', exact: true }).click();
+  assert.equal(await page.locator('#entries tbody tr').count(), 2);
+
+  await row.getByRole('button', { name: '删除', exact: true }).click();
+  await row.getByRole('button', { name: '确认删整串', exact: true }).click();
+  await page.locator('#notice').filter({ hasText: '已删除主帖 #1 及 1 条跟帖' }).waitFor();
+  assert.equal(await page.locator('#entries tbody tr').count(), 1);
+  assert.equal((await api(owner, '/admin/entries?scope=all')).data.items.length, 1);
+  assert.equal((await api(owner, '/admin/apps')).data.find(a => a.id === planner.id).posts, 1);
+});

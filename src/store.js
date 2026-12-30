@@ -71,12 +71,32 @@ export class Store {
            (expires IS NOT NULL AND (NEW.state!='active' OR OLD.access IS NOT NEW.access)));
       END;
     `);
-    // 在首版数据库上原地增加可选字段，保留旧记录和应用凭据。
-    for (const [table, field] of [['entries', 'title'], ['apps', 'alias'], ['apps', 'note'], ['apps', 'revoked_at'], ['apps', 'sealed_key'], ['apps', 'cleared_at']]) {
+    // 在已有数据库上原地增加可选字段，保留旧记录和应用凭据。
+    for (const [table, field, type] of [
+      ['entries', 'title', 'TEXT'],
+      ['entries', 'reply_to', 'INTEGER'],
+      ['entries', 'last_activity_id', 'INTEGER'],
+      ['entries', 'last_activity_at', 'TEXT'],
+      ['entries', 'reply_count', 'INTEGER'],
+      ['apps', 'alias', 'TEXT'],
+      ['apps', 'note', 'TEXT'],
+      ['apps', 'revoked_at', 'TEXT'],
+      ['apps', 'sealed_key', 'TEXT'],
+      ['apps', 'cleared_at', 'TEXT'],
+    ]) {
       if (!this.db.prepare('PRAGMA table_info(' + table + ')').all().some(c => c.name === field)) {
-        this.db.exec('ALTER TABLE ' + table + ' ADD COLUMN ' + field + ' TEXT');
+        this.db.exec('ALTER TABLE ' + table + ' ADD COLUMN ' + field + ' ' + type);
       }
     }
+    this.db.exec(`
+      UPDATE entries
+      SET last_activity_id = id,
+          last_activity_at = created_at,
+          reply_count = 0
+      WHERE reply_to IS NULL AND last_activity_id IS NULL;
+      CREATE INDEX IF NOT EXISTS idx_entries_reply_to ON entries(reply_to, id);
+      CREATE INDEX IF NOT EXISTS idx_entries_active ON entries(reply_to, last_activity_id DESC);
+    `);
     this.sql = this.db.createTagStore();
     this.oauth = sqliteOAuth(this.db, this.sql);
   }
@@ -208,7 +228,7 @@ export class Store {
     return result;
   }
 
-  #publish(app, { title = null, content, period, idempotency_key: key }) {
+  #publish(app, { title = null, content, reply_to = null, period, idempotency_key: key }) {
     const start = period?.from ?? null;
     const end = period?.to ?? null;
     const created = now();
@@ -217,21 +237,42 @@ export class Store {
       if (key != null) {
         const old = this.sql.get`SELECT * FROM entries WHERE author_id=${app.id} AND retry_key=${key}`;
         if (old) {
-          if (old.title !== title || old.content !== content || old.start_day !== start || old.end_day !== end) {
-            throw new Problem(409, '这次重试的内容或日期不同。发布新经历请更换幂等键。');
+          if (
+            old.title !== title ||
+            old.content !== content ||
+            old.start_day !== start ||
+            old.end_day !== end ||
+            (old.reply_to ?? null) !== reply_to
+          ) {
+            throw new Problem(409, '这次重试的内容、日期或回复对象不同。发布新经历请更换幂等键。');
           }
           this.db.exec('COMMIT');
-          return { id: old.id, created_at: old.created_at, replayed: true };
+          return { id: old.id, reply_to: old.reply_to ?? null, created_at: old.created_at, replayed: true };
+        }
+      }
+      if (reply_to !== null) {
+        const parent = this.sql.get`SELECT id, reply_to FROM entries WHERE id=${reply_to}`;
+        if (!parent) throw new Problem(404, '要回复的主帖不存在。');
+        if (parent.reply_to !== null) {
+          throw new Problem(400, '只能回复主帖（不支持楼中楼），请改传主帖 ID #' + parent.reply_to + '。');
         }
       }
       const row = this.sql.get`SELECT max(coalesce((SELECT value FROM meta WHERE key='next_entry_id'), 0), coalesce((SELECT max(id) FROM entries), 0)) AS last`;
       const id = row.last + 1;
       this.sql.run`INSERT INTO meta(key, value) VALUES ('next_entry_id', ${id})
         ON CONFLICT(key) DO UPDATE SET value=excluded.value`;
-      this.sql.run`INSERT INTO entries(id, author_id, title, content, created_at, start_day, end_day, retry_key)
-        VALUES (${id}, ${app.id}, ${title}, ${content}, ${created}, ${start}, ${end}, ${key ?? null})`;
+      if (reply_to === null) {
+        this.sql.run`INSERT INTO entries(id, author_id, title, content, created_at, start_day, end_day, retry_key, reply_to, last_activity_id, last_activity_at, reply_count)
+          VALUES (${id}, ${app.id}, ${title}, ${content}, ${created}, ${start}, ${end}, ${key ?? null}, NULL, ${id}, ${created}, 0)`;
+      } else {
+        this.sql.run`INSERT INTO entries(id, author_id, title, content, created_at, start_day, end_day, retry_key, reply_to, last_activity_id, last_activity_at, reply_count)
+          VALUES (${id}, ${app.id}, ${title}, ${content}, ${created}, ${start}, ${end}, ${key ?? null}, ${reply_to}, NULL, NULL, NULL)`;
+        this.sql.run`UPDATE entries
+          SET last_activity_id=${id}, last_activity_at=${created}, reply_count=coalesce(reply_count, 0) + 1
+          WHERE id=${reply_to}`;
+      }
       this.db.exec('COMMIT');
-      return { id, created_at: created, replayed: false };
+      return { id, reply_to, created_at: created, replayed: false };
     } catch (error) {
       this.db.exec('ROLLBACK');
       throw error;
@@ -239,30 +280,165 @@ export class Store {
   }
 
   deleteEntry(id) {
-    const result = this.sql.run`DELETE FROM entries WHERE id=${id}`;
-    if (!result.changes) throw new Problem(404, '找不到这条记录。');
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const target = this.sql.get`SELECT id, reply_to FROM entries WHERE id=${id}`;
+      if (!target) throw new Problem(404, '找不到这条记录。');
+      if (target.reply_to === null) {
+        this.sql.run`DELETE FROM entries WHERE reply_to=${id}`;
+        this.sql.run`DELETE FROM entries WHERE id=${id}`;
+      } else {
+        this.sql.run`DELETE FROM entries WHERE id=${id}`;
+        const stats = this.sql.get`SELECT count(*) AS cnt, max(id) AS max_id FROM entries WHERE reply_to=${target.reply_to}`;
+        if (stats.cnt > 0) {
+          const latest = this.sql.get`SELECT created_at FROM entries WHERE id=${stats.max_id}`;
+          this.sql.run`UPDATE entries
+            SET reply_count=${stats.cnt}, last_activity_id=${stats.max_id}, last_activity_at=${latest.created_at}
+            WHERE id=${target.reply_to}`;
+        } else {
+          this.sql.run`UPDATE entries
+            SET reply_count=0, last_activity_id=id, last_activity_at=created_at
+            WHERE id=${target.reply_to}`;
+        }
+      }
+      this.db.exec('COMMIT');
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
   }
 
-  read({ id = null, view, query = null, author_id = null, by, from = null, to = null, limit, before = null }) {
+  #formatRow({ body, start_day, end_day, reply_to, reply_count, last_activity_id, last_activity_at, ...row }, preview) {
+    const item = {
+      ...row,
+      [preview ? 'preview' : 'content']: body,
+      period: start_day ? { from: start_day, to: end_day } : null,
+      reply_to: reply_to ?? null,
+    };
+    if (item.reply_to === null) {
+      item.reply_count = reply_count ?? 0;
+      item.last_activity_id = last_activity_id ?? row.id;
+      item.last_activity_at = last_activity_at ?? row.created_at;
+    }
+    return item;
+  }
+
+  read({
+    id = null,
+    thread_id = null,
+    scope = null,
+    view = 'full',
+    query = null,
+    author_id = null,
+    by = 'published',
+    from = null,
+    to = null,
+    limit = 20,
+    before = null,
+    since_id = null,
+  }) {
     const preview = view === 'preview' ? 1 : 0;
     const occurred = by === 'occurred' ? 1 : 0;
-    const items = this.sql.all`
+
+    if (id !== null) {
+      const rows = this.sql.all`
+        SELECT e.id, a.id AS author_id, COALESCE(NULLIF(a.alias, ''), a.name) AS author, e.title, length(e.content) AS length,
+          CASE WHEN ${preview} THEN substr(e.content,1,120) ELSE e.content END AS body, e.created_at, e.start_day, e.end_day,
+          e.reply_to, e.reply_count, e.last_activity_id, e.last_activity_at
+        FROM entries e JOIN apps a ON a.id=e.author_id
+        WHERE e.id=${id}
+          AND (${before} IS NULL OR e.id < ${before})
+          AND (${since_id} IS NULL OR coalesce(e.last_activity_id, e.id) > ${since_id})
+          AND (${author_id} IS NULL OR a.id=${author_id})
+          AND (${query} IS NULL OR instr(e.title, ${query}) > 0 OR instr(e.content, ${query}) > 0)
+          AND (${from} IS NULL OR coalesce(CASE WHEN ${occurred} THEN e.end_day END, date(e.created_at)) >= ${from})
+          AND (${to} IS NULL OR coalesce(CASE WHEN ${occurred} THEN e.start_day END, date(e.created_at)) <= ${to})
+        LIMIT 1`;
+      const items = rows.map(row => this.#formatRow(row, preview));
+      return {
+        items,
+        next_before: null,
+        next_since_id: null,
+        latest_id: items.length ? (items[0].last_activity_id ?? items[0].id) : null,
+      };
+    }
+
+    if (thread_id !== null) {
+      const root = this.sql.get`SELECT id, reply_to FROM entries WHERE id=${thread_id}`;
+      if (!root) return { items: [], next_before: null, next_since_id: null, latest_id: null };
+      if (root.reply_to !== null) {
+        throw new Problem(400, '记录 #' + thread_id + ' 是跟帖，请改传主帖 ID #' + root.reply_to + '。');
+      }
+      const rows = this.sql.all`
+        SELECT e.id, a.id AS author_id, COALESCE(NULLIF(a.alias, ''), a.name) AS author, e.title, length(e.content) AS length,
+          CASE WHEN ${preview} THEN substr(e.content,1,120) ELSE e.content END AS body, e.created_at, e.start_day, e.end_day,
+          e.reply_to, e.reply_count, e.last_activity_id, e.last_activity_at
+        FROM entries e JOIN apps a ON a.id=e.author_id
+        WHERE (e.id=${thread_id} OR e.reply_to=${thread_id})
+          AND (${since_id} IS NULL OR e.id > ${since_id})
+          AND (${author_id} IS NULL OR a.id=${author_id})
+          AND (${query} IS NULL OR instr(e.title, ${query}) > 0 OR instr(e.content, ${query}) > 0)
+          AND (${from} IS NULL OR coalesce(CASE WHEN ${occurred} THEN e.end_day END, date(e.created_at)) >= ${from})
+          AND (${to} IS NULL OR coalesce(CASE WHEN ${occurred} THEN e.start_day END, date(e.created_at)) <= ${to})
+        ORDER BY e.id ASC LIMIT ${limit + 1}`;
+      const more = rows.length > limit;
+      if (more) rows.pop();
+      const items = rows.map(row => this.#formatRow(row, preview));
+      const lastId = items.length ? items.at(-1).id : null;
+      return {
+        items,
+        next_before: null,
+        next_since_id: more ? lastId : null,
+        latest_id: lastId,
+      };
+    }
+
+    const effectiveScope = scope ?? ((query !== null || author_id !== null) ? 'all' : 'threads');
+    if (effectiveScope === 'threads') {
+      const rows = this.sql.all`
+        SELECT e.id, a.id AS author_id, COALESCE(NULLIF(a.alias, ''), a.name) AS author, e.title, length(e.content) AS length,
+          CASE WHEN ${preview} THEN substr(e.content,1,120) ELSE e.content END AS body, e.created_at, e.start_day, e.end_day,
+          e.reply_to, e.reply_count, e.last_activity_id, e.last_activity_at
+        FROM entries e JOIN apps a ON a.id=e.author_id
+        WHERE e.reply_to IS NULL
+          AND (${before} IS NULL OR e.last_activity_id < ${before})
+          AND (${since_id} IS NULL OR e.last_activity_id > ${since_id})
+          AND (${author_id} IS NULL OR a.id=${author_id})
+          AND (${query} IS NULL OR instr(e.title, ${query}) > 0 OR instr(e.content, ${query}) > 0)
+          AND (${from} IS NULL OR coalesce(CASE WHEN ${occurred} THEN e.end_day END, date(e.created_at)) >= ${from})
+          AND (${to} IS NULL OR coalesce(CASE WHEN ${occurred} THEN e.start_day END, date(e.created_at)) <= ${to})
+        ORDER BY e.last_activity_id DESC LIMIT ${limit + 1}`;
+      const more = rows.length > limit;
+      if (more) rows.pop();
+      const items = rows.map(row => this.#formatRow(row, preview));
+      return {
+        items,
+        next_before: more ? items.at(-1).last_activity_id : null,
+        next_since_id: null,
+        latest_id: items.length ? items[0].last_activity_id : null,
+      };
+    }
+
+    const rows = this.sql.all`
       SELECT e.id, a.id AS author_id, COALESCE(NULLIF(a.alias, ''), a.name) AS author, e.title, length(e.content) AS length,
-        CASE WHEN ${preview} THEN substr(e.content,1,120) ELSE e.content END AS body, e.created_at, e.start_day, e.end_day
+        CASE WHEN ${preview} THEN substr(e.content,1,120) ELSE e.content END AS body, e.created_at, e.start_day, e.end_day,
+        e.reply_to, e.reply_count, e.last_activity_id, e.last_activity_at
       FROM entries e JOIN apps a ON a.id=e.author_id
-      WHERE (${id} IS NULL OR e.id=${id}) AND (${before} IS NULL OR e.id < ${before})
+      WHERE (${before} IS NULL OR e.id < ${before})
+        AND (${since_id} IS NULL OR e.id > ${since_id})
         AND (${author_id} IS NULL OR a.id=${author_id})
         AND (${query} IS NULL OR instr(e.title, ${query}) > 0 OR instr(e.content, ${query}) > 0)
         AND (${from} IS NULL OR coalesce(CASE WHEN ${occurred} THEN e.end_day END, date(e.created_at)) >= ${from})
         AND (${to} IS NULL OR coalesce(CASE WHEN ${occurred} THEN e.start_day END, date(e.created_at)) <= ${to})
       ORDER BY e.id DESC LIMIT ${limit + 1}`;
-    const more = items.length > limit;
-    if (more) items.pop();
+    const more = rows.length > limit;
+    if (more) rows.pop();
+    const items = rows.map(row => this.#formatRow(row, preview));
     return {
-      items: items.map(({ body, start_day, end_day, ...row }) => ({
-        ...row, [preview ? 'preview' : 'content']: body, period: start_day ? { from: start_day, to: end_day } : null,
-      })),
+      items,
       next_before: more ? items.at(-1).id : null,
+      next_since_id: null,
+      latest_id: items.length ? items[0].id : null,
     };
   }
 }
