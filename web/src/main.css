@@ -147,13 +147,24 @@ td div { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 #settings button { justify-self: start; }
 #controls { margin-top: 24px; flex-wrap: wrap; }
 #record button[aria-pressed=true] { background: var(--tint); border-color: var(--accent); }
-#body { overflow-wrap: anywhere; border-top: 1px solid var(--line); margin-top: 18px; line-height: 1.9; }
-#body p, #body li { color: var(--ink); font-size: 1rem; margin: .65em 0; }
-#body h2, #body h3 { margin-top: 1.2em; }
-#body pre { white-space: pre-wrap; }
-#body table { display: block; overflow-x: auto; border-collapse: collapse; }
-#body tbody tr { cursor: auto; }
-#body a { text-decoration: underline; }
+.tag { display: inline-block; margin-right: 8px; padding: 1px 7px; border-radius: 999px; background: var(--tint); color: var(--accent); font-size: .76rem; font-weight: 600; vertical-align: baseline; }
+.danger-note { color: #a33420; font-size: .82rem; font-weight: 600; white-space: normal; }
+.delete-confirm { row-gap: 6px; }
+#body, .reply-body { overflow-wrap: anywhere; border-top: 1px solid var(--line); margin-top: 18px; line-height: 1.9; }
+#body p, #body li, .reply-body p, .reply-body li { color: var(--ink); font-size: 1rem; margin: .65em 0; }
+#body h2, #body h3, .reply-body h2, .reply-body h3 { margin-top: 1.2em; }
+#body pre, .reply-body pre { white-space: pre-wrap; }
+#body table, .reply-body table { display: block; overflow-x: auto; border-collapse: collapse; }
+#body tbody tr, .reply-body tbody tr { cursor: auto; }
+#body a, .reply-body a { text-decoration: underline; }
+#replies { margin-top: 32px; padding-top: 24px; border-top: 1px solid var(--line); display: grid; gap: 16px; }
+#replies > h2 { margin-bottom: 4px; }
+.reply { background: white; border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; }
+.reply.focused { border-color: var(--accent); box-shadow: 0 0 0 2px var(--tint); }
+.reply h3 { margin: 0 0 8px; font-size: 1.02rem; }
+.reply .meta { margin-bottom: 12px; display: block; }
+.reply .reply-body { margin-top: 14px; padding-top: 12px; }
+#moreReplies { width: 100%; }
 dialog {
   color: inherit; border: 0; border-radius: 16px; padding: 26px;
   width: min(450px, 94%); box-shadow: 0 16px 64px #0c292833;
@@ -208,5 +219,6 @@ dialog p { margin: 8px 0; }
   nav { flex-wrap: wrap; gap: 4px; }
   nav a { padding-inline: 7px; gap: 4px; }
   nav svg { display: none; }
-  #body tbody { display: table-row-group; }
+  #body tbody, .reply-body tbody { display: table-row-group; }
+  .reply { padding: 14px; }
 }

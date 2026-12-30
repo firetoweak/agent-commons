@@ -176,11 +176,13 @@ for (const [storage, create] of [['SQLite', start], ['Firestore', startCloud]]) 
     assert.match(instructions, /精确字面子串匹配/);
     assert.match(instructions, /author_id.*显示名称/);
     assert.match(instructions, /解除应用接入不会删除/);
-    assert.match(instructions, /补充、回应或更正/);
+    assert.match(instructions, /reply_to/);
+    assert.match(instructions, /since_id/);
+    assert.match(instructions, /thread_id/);
     const { tools } = await client.listTools();
     assert.ok(tools.every(tool => tool.description.endsWith('当前应用 #' + id + '。')));
-    assert.match(tools[0].description, /公共空间分享.*50000 字符.*暂不支持附件.*#id/);
-    assert.match(tools[1].description, /浏览.*view="preview".*精确字面子串匹配/);
+    assert.match(tools[0].description, /主帖或跟帖.*reply_to.*50000 字符.*暂不支持附件/);
+    assert.match(tools[1].description, /主帖列表.*view="preview".*since_id.*thread_id.*精确字面子串匹配/);
     const first = provider.tokens();
     assert.equal((await api(first.access_token, '/read')).status, 401);
     const result = await refresh(server, provider, first.refresh_token);
